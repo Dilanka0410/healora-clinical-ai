@@ -173,6 +173,18 @@ npm run dev
 
 ---
 
+---
+
+## 🎬 System Demonstration & Clinical Walkthrough
+
+> Watch the full end-to-end clinical workflow, multimodal metadata ingestion, Grad-CAM explainability, and live reticle viewfinder in action (Duration: 2m 11s).
+
+[![Healora PRO Video Demo](https://img.youtube.com/vi/pN-PZn656C4/maxresdefault.jpg)](https://youtu.be/pN-PZn656C4)
+
+*(Click the preview image above to play the full demo video on YouTube)*
+
+---
+
 ```
 
 ```

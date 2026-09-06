@@ -1,4 +1,4 @@
-```markdown
+
 # Healora PRO 🩺✨
 ### Explainable Multimodal AI Platform for Clinical Skin Lesion Triaging & Longitudinal Decision Support
 

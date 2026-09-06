@@ -4,7 +4,7 @@ import {
   RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
   Activity, Stethoscope, AlertTriangle,
   Download, Scan, Layers, User, MapPin,
-  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X
+  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare
 } from 'lucide-react';
 
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
@@ -234,8 +234,10 @@ export default function App() {
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [videoStream, setVideoStream] = useState(null);
 
-  // LocalStorage Registry State
+  // LocalStorage Registry State & Comparison Modal States
   const [historyList, setHistoryList] = useState([]);
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
 
   useEffect(() => {
     const saved = localStorage.getItem('healora_patient_history');
@@ -344,13 +346,15 @@ export default function App() {
       const newEntry = {
         id: patientId,
         date: new Date().toLocaleDateString('en-CA'),
+        timestamp: Date.now(),
         age: age,
         sex: sex,
         loc: loc,
         diagnosis: data.prediction.diagnosis,
         code: data.prediction.code,
         confidence: data.prediction.confidence,
-        risk: data.prediction.risk_level
+        risk: data.prediction.risk_level,
+        imagePreview: preview
       };
       const updated = [newEntry, ...historyList.slice(0, 9)];
       setHistoryList(updated);
@@ -811,7 +815,7 @@ export default function App() {
             {result ? (
               <div id="printable-medical-report" className="space-y-6 bg-white rounded-3xl">
                 
-                {/* Improvement 1: Low Confidence Uncertainty Warning Banner */}
+                {/* Low Confidence Uncertainty Warning Banner */}
                 {result.prediction.confidence < 60 && (
                   <div className="p-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl flex items-center gap-3 text-xs font-semibold">
                     <AlertTriangle className="w-5 h-5 flex-shrink-0 text-amber-600" />
@@ -823,7 +827,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Improvement 2: Printable Header with Clinical Letterhead & Secure Node */}
+                {/* Printable Header with Clinical Letterhead */}
                 <div className="p-6 border-b-2 border-slate-200 flex items-center justify-between">
                   <div className="flex items-center gap-3.5">
                     <img 
@@ -1051,7 +1055,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Triage Registry Section (LocalStorage Interactive Table) */}
+      {/* Triage Registry Section with Side-by-Side Comparison Feature */}
       <section id="registry" className="no-print py-12 border-t border-slate-200 bg-white">
         <div className="max-w-7xl mx-auto px-6 space-y-6">
           <div className="flex items-center justify-between">
@@ -1061,17 +1065,28 @@ export default function App() {
               </h3>
               <p className="text-xs text-slate-500">{t.historySub}</p>
             </div>
-            {historyList.length > 0 && (
-              <button 
-                onClick={clearHistory}
-                className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 transition cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> {t.clearHistory}
-              </button>
-            )}
+            
+            <div className="flex items-center gap-3">
+              {historyList.length >= 2 && (
+                <button 
+                  onClick={() => setCompareItems({ scan1: historyList[1], scan2: historyList[0] }) || setShowCompareModal(true)}
+                  className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-semibold px-3.5 py-1.5 rounded-xl border border-blue-200 hover:bg-blue-50 transition cursor-pointer"
+                >
+                  <GitCompare className="w-3.5 h-3.5" /> Compare Last 2 Scans
+                </button>
+              )}
+              {historyList.length > 0 && (
+                <button 
+                  onClick={clearHistory}
+                  className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> {t.clearHistory}
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Improvement 3: Longitudinal Evolution Summary Audit Bar */}
+          {/* Longitudinal Evolution Summary Audit Bar */}
           {historyList.length > 0 && (
             <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex items-center justify-between text-xs shadow-xs">
               <div className="flex items-center gap-2 text-blue-900 font-bold">
@@ -1093,6 +1108,7 @@ export default function App() {
                     <th className="px-4 py-3">Primary Finding</th>
                     <th className="px-4 py-3">Risk Tier</th>
                     <th className="px-4 py-3">Match</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -1108,6 +1124,19 @@ export default function App() {
                         </span>
                       </td>
                       <td className="px-4 py-3 font-bold text-blue-600">{entry.confidence}%</td>
+                      <td className="px-4 py-3 text-right">
+                        {historyList.length > 1 && idx < historyList.length - 1 && (
+                          <button
+                            onClick={() => {
+                              setCompareItems({ scan1: historyList[idx + 1], scan2: entry });
+                              setShowCompareModal(true);
+                            }}
+                            className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold underline cursor-pointer"
+                          >
+                            Compare
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1243,6 +1272,77 @@ export default function App() {
           </div>
         </div>
       </section>
+
+      {/* Side-by-Side Longitudinal Comparison Modal */}
+      {showCompareModal && compareItems.scan1 && compareItems.scan2 && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-4xl w-full space-y-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <GitCompare className="w-5 h-5 text-blue-600" /> Longitudinal Evolution Comparison (ABCDE 'E' Metric)
+                </h3>
+                <p className="text-xs text-slate-500">Side-by-side temporal analysis of lesion progression over time.</p>
+              </div>
+              <button 
+                onClick={() => setShowCompareModal(false)} 
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Baseline Scan */}
+              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-bold text-slate-500 uppercase tracking-wider">Baseline Scan</span>
+                  <span className="font-mono text-slate-600">{compareItems.scan1.date}</span>
+                </div>
+                {compareItems.scan1.imagePreview && (
+                  <img src={compareItems.scan1.imagePreview} alt="Baseline" className="w-full h-40 object-contain bg-white rounded-xl border border-slate-200" />
+                )}
+                <div className="space-y-1">
+                  <p className="text-xs text-slate-500">Diagnosis: <span className="font-bold text-slate-800">{compareItems.scan1.diagnosis}</span></p>
+                  <p className="text-xs text-slate-500">Confidence Score: <span className="font-bold text-blue-600">{compareItems.scan1.confidence}%</span></p>
+                  <p className="text-xs text-slate-500">Risk Tier: <span className="font-bold text-slate-800">{compareItems.scan1.risk}</span></p>
+                </div>
+              </div>
+
+              {/* Follow-up Current Scan */}
+              <div className="p-5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-3">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-bold text-blue-700 uppercase tracking-wider">Follow-up Scan (Current)</span>
+                  <span className="font-mono text-blue-800">{compareItems.scan2.date}</span>
+                </div>
+                {compareItems.scan2.imagePreview && (
+                  <img src={compareItems.scan2.imagePreview} alt="Current" className="w-full h-40 object-contain bg-white rounded-xl border border-blue-200" />
+                )}
+                <div className="space-y-1">
+                  <p className="text-xs text-slate-500">Diagnosis: <span className="font-bold text-slate-900">{compareItems.scan2.diagnosis}</span></p>
+                  <p className="text-xs text-slate-500">Confidence Score: <span className="font-bold text-blue-600">{compareItems.scan2.confidence}%</span></p>
+                  <p className="text-xs text-slate-500">Risk Tier: <span className="font-bold text-slate-900">{compareItems.scan2.risk}</span></p>
+                </div>
+              </div>
+            </div>
+
+            {/* Progression Delta Summary */}
+            <div className="p-4 bg-slate-900 text-white rounded-2xl flex items-center justify-between text-xs">
+              <span className="font-medium">Evolution Assessment Delta:</span>
+              <span className="font-bold font-mono text-emerald-400">
+                Confidence Shift: {compareItems.scan2.confidence - compareItems.scan1.confidence > 0 ? `+${compareItems.scan2.confidence - compareItems.scan1.confidence}%` : `${compareItems.scan2.confidence - compareItems.scan1.confidence}%`}
+              </span>
+            </div>
+
+            <button
+              onClick={() => setShowCompareModal(false)}
+              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition cursor-pointer"
+            >
+              Close Comparison
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Live Webcam Modal Viewfinder */}
       {showCameraModal && (

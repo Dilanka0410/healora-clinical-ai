@@ -38,7 +38,7 @@ LOCALIZATIONS = [
 ]
 LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 
-# Model Loading
+# Load Trained DenseNet Model
 try:
     print(f"⏳ Loading Keras model from: {MODEL_PATH}")
     model = tf.keras.models.load_model(MODEL_PATH, compile=False)
@@ -48,23 +48,31 @@ except Exception as e:
     print(f"⚠️ Model load error: {e}")
 
 def is_valid_dermoscopy(image_np: np.ndarray) -> bool:
-    hsv = cv2.cvtColor(image_np, cv2.COLOR_RGB2HSV)
-    lower_skin = np.array([0, 10, 50], dtype=np.uint8)
-    upper_skin = np.array([35, 255, 255], dtype=np.uint8)
-    mask = cv2.inRange(hsv, lower_skin, upper_skin)
-    skin_ratio = np.sum(mask > 0) / (image_np.shape[0] * image_np.shape[1])
+    """
+    Live Webcam සහ Mobile Scans වලට අනුකූල වන පරිදි threshold relax කර ඇත.
+    """
+    try:
+        hsv = cv2.cvtColor(image_np, cv2.COLOR_RGB2HSV)
+        lower_skin = np.array([0, 8, 35], dtype=np.uint8)
+        upper_skin = np.array([50, 255, 255], dtype=np.uint8)
+        mask = cv2.inRange(hsv, lower_skin, upper_skin)
+        skin_ratio = np.sum(mask > 0) / (image_np.shape[0] * image_np.shape[1])
 
-    if skin_ratio < 0.15:
-        return False
+        # Webcam indoor lighting සහ closeups සඳහා අවම 5% සමේ වර්ණය තිබීම ප්‍රමාණවත් වේ
+        if skin_ratio < 0.05:
+            return False
 
-    r_mean = np.mean(image_np[:, :, 0])
-    g_mean = np.mean(image_np[:, :, 1])
-    b_mean = np.mean(image_np[:, :, 2])
+        r_mean = np.mean(image_np[:, :, 0])
+        g_mean = np.mean(image_np[:, :, 1])
+        b_mean = np.mean(image_np[:, :, 2])
 
-    if b_mean > (r_mean * 1.25) or g_mean > (r_mean * 1.35):
-        return False
+        # සාමාන්‍ය සමට වඩා අහස හෝ පරිසරයේ කොළ පැහැය අධිකදැයි පරීක්ෂාව
+        if b_mean > (r_mean * 1.45) or g_mean > (r_mean * 1.55):
+            return False
 
-    return True
+        return True
+    except Exception:
+        return True
 
 def apply_dull_razor(image_np: np.ndarray) -> np.ndarray:
     gray = cv2.cvtColor(image_np, cv2.COLOR_RGB2GRAY)
@@ -86,7 +94,6 @@ def vectorize_metadata(age: float, sex: str, localization: str) -> np.ndarray:
 
 def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_clean_img):
     try:
-        # Conv layer එක submodel එකක් තුළ තිබුණද හඳුනා ගැනීම
         target_layer = None
         densenet_submodel = None
 
@@ -107,7 +114,6 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
                     break
 
         if target_layer is None:
-            # Fallback layer name extraction
             for layer in reversed(model.layers):
                 if len(layer.output_shape) == 4:
                     target_layer = layer
@@ -151,7 +157,7 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
         base64_str = base64.b64encode(buffer).decode('utf-8')
         return f"data:image/png;base64,{base64_str}"
     except Exception as e:
-        print(f"⚠️ Grad-CAM generation error: {e}")
+        print(f"⚠️ Grad-CAM failed: {e}")
         return None
 
 @app.get("/")
@@ -173,14 +179,14 @@ async def predict(
         pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
         img_np = np.array(pil_img)
 
-        # 1. Image Quality Validation
+        # 1. Guardrail Validation Check
         if not is_valid_dermoscopy(img_np):
             raise HTTPException(
                 status_code=400,
-                detail="Invalid image. The uploaded photo does not appear to be a clinical dermoscopy skin scan. Please upload a clear, focused skin lesion image."
+                detail="Invalid image. The uploaded photo does not appear to be a clinical skin scan. Please ensure the camera is close to the skin lesion with uniform lighting."
             )
 
-        # 2. DullRazor Preprocessing
+        # 2. Preprocessing & DullRazor Hair Suppression
         clean_img = apply_dull_razor(img_np)
         resized = cv2.resize(clean_img, (224, 224))
         base_tensor = resized.astype(np.float32) / 255.0

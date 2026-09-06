@@ -1,0 +1,12 @@
+﻿venv/
+env/
+__pycache__/
+*.keras
+*.h5
+*.tflite
+*.pt
+*.pth
+*.zip
+node_modules/
+dist/
+.vite/

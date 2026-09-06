@@ -458,12 +458,12 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-3">
-            {/* Direct Trilingual Selector */}
+            {/* Language Switcher */}
             <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/20">
               <Globe className="w-3.5 h-3.5 text-blue-200 ml-1.5 hidden sm:block" />
               <button 
                 onClick={() => setLang('en')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition ${
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                   lang === 'en' ? 'bg-white text-blue-950 shadow-sm' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
@@ -471,7 +471,7 @@ export default function App() {
               </button>
               <button 
                 onClick={() => setLang('si')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition ${
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                   lang === 'si' ? 'bg-white text-blue-950 shadow-sm' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
@@ -479,7 +479,7 @@ export default function App() {
               </button>
               <button 
                 onClick={() => setLang('ta')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition ${
+                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
                   lang === 'ta' ? 'bg-white text-blue-950 shadow-sm' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
@@ -795,6 +795,43 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Explainable AI (XAI) Grad-CAM Visualizer */}
+                  {result.heatmap_overlay && (
+                    <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                          {lang === 'en' ? 'Explainable AI: Morphological Attention Map' : lang === 'si' ? 'Explainable AI: රෝග නිශ්චය නිරීක්ෂණ කලාපය' : 'விளக்கமளிக்கும் AI: கவன வரைபடம்'}
+                        </span>
+                        <span className="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-mono font-bold">
+                          Grad-CAM Active
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <div className="text-center space-y-1">
+                          <img src={preview} alt="Lesion Input" className="w-full h-36 object-contain rounded-xl border border-slate-200 bg-white" />
+                          <p className="text-[10px] text-slate-500 font-semibold">
+                            {lang === 'en' ? 'Clinical Dermoscopy' : lang === 'si' ? 'සායනික ඡායාරූපය' : 'மருத்துவ புகைப்படம்'}
+                          </p>
+                        </div>
+                        <div className="text-center space-y-1">
+                          <img src={result.heatmap_overlay} alt="Attention Overlay" className="w-full h-36 object-contain rounded-xl border border-blue-200 bg-white shadow-xs" />
+                          <p className="text-[10px] text-blue-700 font-semibold">
+                            {lang === 'en' ? 'Deep Attention Heatmap' : lang === 'si' ? 'ස්නායුක අවධානම් කලාපය (Heatmap)' : 'AI கவன ஈர்ப்பு வரைபடம்'}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="text-[10px] text-slate-400 leading-relaxed italic">
+                        {lang === 'en' 
+                          ? '*Warm hues (red/yellow) delineate the critical structural pigments utilized by DenseNet121 layers to establish risk tiers.'
+                          : lang === 'si'
+                          ? '*රතු සහ කහ පැහැයෙන් ඉස්මතු වන්නේ DenseNet121 මඟින් රෝග විනිශ්චය සඳහා වැඩිම අවධානයක් යොමු කළ ලපයේ අක්‍රමවත් කොටස්ය.'
+                          : '*DenseNet121 மாதிரியால் நோய் அபாயத்தை நிர்ணயிக்க கவனிக்கப்பட்ட முக்கிய பகுதிகள் சிவப்பாகக் காட்டப்படுகின்றன.'}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Multiclass Spectrum */}
                   <div className="space-y-3">

@@ -4,7 +4,7 @@ import {
   RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
   Activity, Stethoscope, AlertTriangle,
   Download, Scan, Layers, User, MapPin,
-  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare
+  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play
 } from 'lucide-react';
 
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
@@ -230,11 +230,12 @@ export default function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
 
-  // Live Camera States
+  // Live Camera & Video Modal States
   const [showCameraModal, setShowCameraModal] = useState(false);
   const [videoStream, setVideoStream] = useState(null);
+  const [showVideoModal, setShowVideoModal] = useState(false);
 
-  // LocalStorage Registry State & Comparison Modal States
+  // LocalStorage Registry & Comparison States
   const [historyList, setHistoryList] = useState([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
@@ -270,7 +271,6 @@ export default function App() {
     setShowCameraModal(false);
   };
 
-  // 1:1 Clinical Reticle Square Cropping Logic
   const captureFromVideo = () => {
     const videoEl = document.getElementById('webcam-feed');
     if (!videoEl) return;
@@ -450,6 +450,30 @@ export default function App() {
         ]
       }[lang]
     };
+    if (risk.includes('Inconclusive')) return {
+      badge: 'bg-slate-100 text-slate-700 border-slate-300',
+      fill: 'from-slate-400 to-slate-500',
+      ring: 'stroke-slate-500',
+      label: { en: 'Inconclusive', si: 'අපැහැදිලි', ta: 'முடிவில்லாதது' },
+      icon: <AlertCircle className="w-5 h-5 text-slate-600" />,
+      advice: {
+        en: [
+          "Diagnostic Ambiguity: The AI confidence is below the diagnostic threshold.",
+          "Image Quality Check: Re-capture with better lighting and closer focus.",
+          "Specialist Consultation: We strongly recommend having this evaluated by a professional."
+        ],
+        si: [
+          "අපැහැදිලි තත්ත්වයක්: රෝග විනිශ්චය සඳහා AI පද්ධතියට ප්‍රමාණවත් නිරවද්‍යතාවයක් නොමැත.",
+          "පැහැදිලි ඡායාරූපයක්: ආලෝකය හොඳින් ඇතිව නැවත ඡායාරූපයක් ලබාගෙන පරීක්ෂා කරන්න.",
+          "වෛද්‍ය උපදෙස්: කරුණාකර විශේෂඥ වෛද්‍යවරයෙකු හමුවන්න."
+        ],
+        ta: [
+          "நோயறிதல் தெளிவின்மை: AI அமைப்பால் இதை தெளிவாக கண்டறிய முடியவில்லை.",
+          "படத்தின் தரம்: நல்ல வெளிச்சத்துடன் மீண்டும் புகைப்படம் எடுக்கவும்.",
+          "மருத்துவ ஆலோசனை: மருத்துவ நிபுணரை அணுகுமாறு பரிந்துரைக்கிறோம்."
+        ]
+      }[lang]
+    };
     return {
       badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       fill: 'from-teal-500 to-emerald-600',
@@ -486,7 +510,8 @@ export default function App() {
         bkl: 'සෞම්‍ය කෙරටෝසිස් ලපය (Benign Keratosis)',
         nv: 'සාමාන්‍ය උපන් ලපය (Melanocytic Nevus)',
         vasc: 'රුධිර වාහිනී ආශ්‍රිත ලපය (Vascular Lesion)',
-        df: 'චර්ම ෆයිබ්‍රෝමාව (Dermatofibroma)'
+        df: 'චර්ම ෆයිබ්‍රෝමාව (Dermatofibroma)',
+        unc: 'අපැහැදිලි / අවිනිශ්චිතයි (Uncertain / Inconclusive)'
       },
       ta: {
         mel: 'மெலனோமா (Melanoma - புற்றுநோய்)',
@@ -495,7 +520,8 @@ export default function App() {
         bkl: 'தீங்கற்ற கெரடோசிஸ் (Benign Keratosis)',
         nv: 'வழக்கமான மச்சம் (Melanocytic Nevus)',
         vasc: 'இரத்த நாள தழும்பு (Vascular Lesion)',
-        df: 'டெர்மடோஃபைப்ரோமா (Dermatofibroma)'
+        df: 'டெர்மடோஃபைப்ரோமா (Dermatofibroma)',
+        unc: 'முடிவில்லாதது (Uncertain / Inconclusive)'
       }
     };
     return diseaseMap[lang]?.[code] || defaultName;
@@ -591,10 +617,15 @@ export default function App() {
               </button>
             </div>
 
-            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 bg-white/10 border border-white/15 rounded-full text-xs text-blue-100 backdrop-blur-xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              DenseNet121 • 87.22% Acc
-            </div>
+            {/* Watch System Demo Button in Navbar */}
+            <button
+              onClick={() => setShowVideoModal(true)}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 fill-white" />
+              <span className="hidden sm:inline">Watch Demo</span>
+            </button>
+
             <a 
               href="#diagnostics"
               className="px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
@@ -609,9 +640,18 @@ export default function App() {
       <section className="no-print pt-12 pb-16 px-6 border-b border-slate-200 bg-white">
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-7 space-y-6 text-left">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
-              <Sparkles className="w-3.5 h-3.5" /> {t.heroBadge}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
+                <Sparkles className="w-3.5 h-3.5" /> {t.heroBadge}
+              </span>
+              <button 
+                onClick={() => setShowVideoModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 transition cursor-pointer"
+              >
+                <Play className="w-3 h-3 fill-red-600" /> Watch Walkthrough (2m 11s)
+              </button>
             </div>
+            
             <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-slate-900 leading-[1.12]">
               {t.heroTitle1} <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-sky-600 to-indigo-600">
@@ -646,15 +686,28 @@ export default function App() {
                 className="w-full h-[380px] object-cover group-hover:scale-105 transition-transform duration-700"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent" />
+              
+              {/* Play Button Overlay on Hero Image */}
+              <button 
+                onClick={() => setShowVideoModal(true)}
+                className="absolute inset-0 m-auto w-16 h-16 bg-white/90 hover:bg-white text-red-600 rounded-full flex items-center justify-center shadow-2xl transition-transform hover:scale-110 cursor-pointer backdrop-blur-xs"
+                title="Play System Demo"
+              >
+                <Play className="w-8 h-8 fill-red-600 ml-1" />
+              </button>
+
               <div className="absolute bottom-4 left-4 right-4 p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
-                    <Stethoscope className="w-5 h-5" />
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
+                      <Stethoscope className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{t.heroCardTitle}</p>
+                      <p className="text-[11px] text-slate-500">{t.heroCardSub}</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">{t.heroCardTitle}</p>
-                    <p className="text-[11px] text-slate-500">{t.heroCardSub}</p>
-                  </div>
+                  <span className="text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-1 rounded-lg">Demo Available</span>
                 </div>
               </div>
             </div>
@@ -687,7 +740,6 @@ export default function App() {
                 <div className="flex items-center justify-between">
                   <label className="block text-xs font-semibold text-slate-700">{t.dermCapture}</label>
                   <div className="flex items-center gap-3">
-                    {/* Live Webcam Trigger */}
                     <button
                       type="button"
                       onClick={startCamera}
@@ -815,19 +867,8 @@ export default function App() {
             {result ? (
               <div id="printable-medical-report" className="space-y-6 bg-white rounded-3xl">
                 
-                {/* Low Confidence Uncertainty Warning Banner */}
-                {result.prediction.confidence < 60 && (
-                  <div className="p-4 bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl flex items-center gap-3 text-xs font-semibold">
-                    <AlertTriangle className="w-5 h-5 flex-shrink-0 text-amber-600" />
-                    <span>
-                      {lang === 'en' && "⚠️ Low Model Confidence: The AI detection metric is below optimal threshold. Recommend secondary physical clinical review due to visual ambiguity."}
-                      {lang === 'si' && "⚠️ අඩු විශ්වාසදායක මට්ටමක්: AI පද්ධතියේ නිරවද්‍යතාව සීමාවෙන් පහළ ඇත. දෘශ්‍ය අපැහැදිලි නිසා භෞතික වෛද්‍ය පරීක්ෂාවකට යොමුවන්න."}
-                      {lang === 'ta' && "⚠️ குறைந்த நம்பிக்கை நிலை: AI இன் துல்லியம் குறைவாக உள்ளது. நேரடி மருத்துவ பரிசோதனை பரிந்துரைக்கப்படுகிறது."}
-                    </span>
-                  </div>
-                )}
+                {/* Confidence warning handled by primary inconclusive state */}
 
-                {/* Printable Header with Clinical Letterhead */}
                 <div className="p-6 border-b-2 border-slate-200 flex items-center justify-between">
                   <div className="flex items-center gap-3.5">
                     <img 
@@ -856,7 +897,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Patient Summary Metadata Bar */}
                 <div className="grid grid-cols-4 gap-3 px-6 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
                   <div>
                     <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.patientAge}</span>
@@ -880,53 +920,71 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Primary Classification Card */}
                 <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-slate-50 border border-slate-100 rounded-2xl">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.primaryClass}</span>
-                        <span className="text-xs px-2 py-0.5 rounded bg-white text-blue-700 font-mono border border-slate-200 font-semibold">
-                          {result.prediction.code}
-                        </span>
+                  {result.prediction.is_inconclusive ? (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-rose-50 border border-rose-200 rounded-2xl">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Diagnosis Status</span>
+                        </div>
+                        <h3 className="text-2xl sm:text-3xl font-black text-rose-900 tracking-tight">
+                          Uncertain / Inconclusive
+                        </h3>
+                        <p className="text-sm text-rose-800 font-medium">
+                          The confidence score is below the safe diagnostic threshold (65%). We cannot provide a reliable diagnosis.
+                        </p>
                       </div>
-                      <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                        {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis)}
-                      </h3>
-                      <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${getRiskMeta(result.prediction.risk_level).badge}`}>
-                        {getRiskMeta(result.prediction.risk_level).icon}
-                        {getRiskMeta(result.prediction.risk_level).label[lang]}
-                      </div>
-                    </div>
-
-                    {/* Confidence Meter */}
-                    <div className="flex items-center gap-4">
-                      <div className="relative w-24 h-24 flex items-center justify-center">
-                        <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                          <path
-                            className="stroke-slate-200"
-                            strokeWidth="3.2"
-                            fill="none"
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                          <path
-                            className={`${getRiskMeta(result.prediction.risk_level).ring} transition-all duration-1000`}
-                            strokeDasharray={`${result.prediction.confidence}, 100`}
-                            strokeWidth="3.2"
-                            strokeLinecap="round"
-                            fill="none"
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                        </svg>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                          <span className="text-lg font-black text-slate-900 leading-none">{result.prediction.confidence}%</span>
-                          <span className="text-[9px] text-slate-400 font-semibold mt-0.5 uppercase">{t.matchScore}</span>
+                      <div className="flex items-center gap-4">
+                        <div className="p-4 bg-white/60 rounded-full">
+                          <AlertTriangle className="w-12 h-12 text-rose-500" />
                         </div>
                       </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-slate-50 border border-slate-100 rounded-2xl">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.primaryClass}</span>
+                          <span className="text-xs px-2 py-0.5 rounded bg-white text-blue-700 font-mono border border-slate-200 font-semibold">
+                            {result.prediction.code}
+                          </span>
+                        </div>
+                        <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                          {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis)}
+                        </h3>
+                        <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${getRiskMeta(result.prediction.risk_level).badge}`}>
+                          {getRiskMeta(result.prediction.risk_level).icon}
+                          {getRiskMeta(result.prediction.risk_level).label[lang]}
+                        </div>
+                      </div>
 
-                  {/* Explainable AI (XAI) Grad-CAM Visualizer */}
+                      <div className="flex items-center gap-4">
+                        <div className="relative w-24 h-24 flex items-center justify-center">
+                          <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                            <path
+                              className="stroke-slate-200"
+                              strokeWidth="3.2"
+                              fill="none"
+                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                            />
+                            <path
+                              className={`${getRiskMeta(result.prediction.risk_level).ring} transition-all duration-1000`}
+                              strokeDasharray={`${result.prediction.confidence}, 100`}
+                              strokeWidth="3.2"
+                              strokeLinecap="round"
+                              fill="none"
+                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                            />
+                          </svg>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <span className="text-lg font-black text-slate-900 leading-none">{result.prediction.confidence}%</span>
+                            <span className="text-[9px] text-slate-400 font-semibold mt-0.5 uppercase">{t.matchScore}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {result.heatmap_overlay && (
                     <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                       <div className="flex items-center justify-between">
@@ -963,7 +1021,6 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Multiclass Spectrum */}
                   <div className="space-y-3">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-blue-600" /> {t.diffSpectrum}
@@ -996,7 +1053,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Patient Directives / Advice */}
                 <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <div className="flex items-center gap-3">
@@ -1030,7 +1086,6 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* Medical Disclaimer */}
                   <p className="text-[10px] text-slate-400 pt-2 border-t border-slate-100 leading-normal">
                     {t.disclaimer}
                   </p>
@@ -1055,7 +1110,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Triage Registry Section with Side-by-Side Comparison Feature */}
+      {/* Triage Registry Section */}
       <section id="registry" className="no-print py-12 border-t border-slate-200 bg-white">
         <div className="max-w-7xl mx-auto px-6 space-y-6">
           <div className="flex items-center justify-between">
@@ -1069,7 +1124,10 @@ export default function App() {
             <div className="flex items-center gap-3">
               {historyList.length >= 2 && (
                 <button 
-                  onClick={() => setCompareItems({ scan1: historyList[1], scan2: historyList[0] }) || setShowCompareModal(true)}
+                  onClick={() => {
+                    setCompareItems({ scan1: historyList[1], scan2: historyList[0] });
+                    setShowCompareModal(true);
+                  }}
                   className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-semibold px-3.5 py-1.5 rounded-xl border border-blue-200 hover:bg-blue-50 transition cursor-pointer"
                 >
                   <GitCompare className="w-3.5 h-3.5" /> Compare Last 2 Scans
@@ -1085,17 +1143,6 @@ export default function App() {
               )}
             </div>
           </div>
-
-          {/* Longitudinal Evolution Summary Audit Bar */}
-          {historyList.length > 0 && (
-            <div className="p-4 bg-blue-50 border border-blue-200 rounded-2xl flex items-center justify-between text-xs shadow-xs">
-              <div className="flex items-center gap-2 text-blue-900 font-bold">
-                <Activity className="w-4 h-4 text-blue-600" />
-                <span>Longitudinal Registry Audit: {historyList.length} Total Patient Scans Logged Locally</span>
-              </div>
-              <span className="text-blue-700 font-mono text-[11px]">Secure Indexed Session Active</span>
-            </div>
-          )}
 
           {historyList.length > 0 ? (
             <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-xs">
@@ -1273,6 +1320,46 @@ export default function App() {
         </div>
       </section>
 
+      {/* ── 🎬 YOUTUBE DEMO VIDEO MODAL ── */}
+      {showVideoModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-slate-900 rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl border border-slate-700 space-y-0">
+            <div className="flex items-center justify-between p-4 px-6 border-b border-slate-800 bg-slate-900/90">
+              <div className="flex items-center gap-2 text-white font-bold text-sm">
+                <Play className="w-4 h-4 fill-red-500 text-red-500" />
+                <span>Healora PRO — Clinical Demonstration Walkthrough</span>
+              </div>
+              <button 
+                onClick={() => setShowVideoModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative w-full pb-[56.25%] bg-black">
+              <iframe 
+                className="absolute top-0 left-0 w-full h-full"
+                src="https://www.youtube.com/embed/pN-PZn656C4?autoplay=1&rel=0" 
+                title="Healora PRO Demo Video"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
+                allowFullScreen
+              />
+            </div>
+
+            <div className="p-4 bg-slate-900/80 text-xs text-slate-400 flex items-center justify-between">
+              <span>Full Clinical Pipeline: Multimodal Metadata • Grad-CAM XAI • Longitudinal Tracking</span>
+              <button
+                onClick={() => setShowVideoModal(false)}
+                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold transition cursor-pointer"
+              >
+                Close Video
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Side-by-Side Longitudinal Comparison Modal */}
       {showCompareModal && compareItems.scan1 && compareItems.scan2 && (
         <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1293,7 +1380,6 @@ export default function App() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Baseline Scan */}
               <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-slate-500 uppercase tracking-wider">Baseline Scan</span>
@@ -1309,7 +1395,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Follow-up Current Scan */}
               <div className="p-5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-3">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-bold text-blue-700 uppercase tracking-wider">Follow-up Scan (Current)</span>
@@ -1326,7 +1411,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Progression Delta Summary */}
             <div className="p-4 bg-slate-900 text-white rounded-2xl flex items-center justify-between text-xs">
               <span className="font-medium">Evolution Assessment Delta:</span>
               <span className="font-bold font-mono text-emerald-400">

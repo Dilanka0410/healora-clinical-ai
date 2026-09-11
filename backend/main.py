@@ -47,32 +47,32 @@ except Exception as e:
     model = None
     print(f"⚠️ Model load error: {e}")
 
-def is_valid_dermoscopy(image_np: np.ndarray) -> bool:
-    """
-    Live Webcam සහ Mobile Scans වලට අනුකූල වන පරිදි threshold relax කර ඇත.
-    """
-    try:
-        hsv = cv2.cvtColor(image_np, cv2.COLOR_RGB2HSV)
-        lower_skin = np.array([0, 8, 35], dtype=np.uint8)
-        upper_skin = np.array([50, 255, 255], dtype=np.uint8)
-        mask = cv2.inRange(hsv, lower_skin, upper_skin)
-        skin_ratio = np.sum(mask > 0) / (image_np.shape[0] * image_np.shape[1])
+def is_valid_skin_image(image_bytes_or_path, min_skin_ratio=0.15):
+    if isinstance(image_bytes_or_path, str):
+        img = cv2.imread(image_bytes_or_path)
+    else:
+        nparr = np.frombuffer(image_bytes_or_path, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
-        # Webcam indoor lighting සහ closeups සඳහා අවම 5% සමේ වර්ණය තිබීම ප්‍රමාණවත් වේ
-        if skin_ratio < 0.05:
-            return False
+    if img is None:
+        return False
 
-        r_mean = np.mean(image_np[:, :, 0])
-        g_mean = np.mean(image_np[:, :, 1])
-        b_mean = np.mean(image_np[:, :, 2])
+    # Ignore bottom 10% (often captions/watermarks)
+    h, w, _ = img.shape
+    crop = img[0:int(h * 0.9), :]
 
-        # සාමාන්‍ය සමට වඩා අහස හෝ පරිසරයේ කොළ පැහැය අධිකදැයි පරීක්ෂාව
-        if b_mean > (r_mean * 1.45) or g_mean > (r_mean * 1.55):
-            return False
+    # YCrCb range (fair to dark tones)
+    ycrcb = cv2.cvtColor(crop, cv2.COLOR_BGR2YCrCb)
+    mask_ycrcb = cv2.inRange(ycrcb, np.array([0, 130, 70], dtype=np.uint8), np.array([255, 180, 135], dtype=np.uint8))
 
-        return True
-    except Exception:
-        return True
+    # HSV range for pale/bright skin
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    mask_hsv = cv2.inRange(hsv, np.array([0, 15, 60], dtype=np.uint8), np.array([25, 255, 255], dtype=np.uint8))
+
+    combined_mask = cv2.bitwise_or(mask_ycrcb, mask_hsv)
+    skin_ratio = np.count_nonzero(combined_mask) / (crop.shape[0] * crop.shape[1])
+
+    return skin_ratio >= min_skin_ratio
 
 def apply_dull_razor(image_np: np.ndarray) -> np.ndarray:
     gray = cv2.cvtColor(image_np, cv2.COLOR_RGB2GRAY)
@@ -180,10 +180,10 @@ async def predict(
         img_np = np.array(pil_img)
 
         # 1. Guardrail Validation Check
-        if not is_valid_dermoscopy(img_np):
+        if not is_valid_skin_image(contents):
             raise HTTPException(
                 status_code=400,
-                detail="Invalid image. The uploaded photo does not appear to be a clinical skin scan. Please ensure the camera is close to the skin lesion with uniform lighting."
+                detail="Invalid Input: Non-dermatological image detected. Please upload a valid skin lesion."
             )
 
         # 2. Preprocessing & DullRazor Hair Suppression
@@ -231,12 +231,15 @@ async def predict(
             })
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
+        is_inconclusive = confidence < 65.0
+
         return {
             "prediction": {
-                "code": pred_code,
-                "diagnosis": CLASS_INFO[pred_code]['name'],
-                "risk_level": CLASS_INFO[pred_code]['risk'],
-                "confidence": round(confidence, 2)
+                "code": "unc" if is_inconclusive else pred_code,
+                "diagnosis": "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name'],
+                "risk_level": "Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['risk'],
+                "confidence": round(confidence, 2),
+                "is_inconclusive": is_inconclusive
             },
             "class_probabilities": breakdown,
             "heatmap_overlay": gradcam_overlay

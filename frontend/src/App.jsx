@@ -1025,31 +1025,41 @@ export default function App() {
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-blue-600" /> {t.diffSpectrum}
                     </h4>
-                    <div className="space-y-2">
-                      {result.class_probabilities.map((item) => {
-                        const isTop = item.code === result.prediction.code;
-                        return (
-                          <div key={item.code} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 space-y-1">
-                            <div className="flex justify-between items-center text-xs">
-                              <span className={`font-semibold ${isTop ? 'text-blue-700' : 'text-slate-700'}`}>
-                                {getLocalizedDisease(item.code, item.label)} <span className="text-slate-400 font-mono text-[10px]">({item.code})</span>
-                              </span>
-                              <span className={`font-bold ${isTop ? 'text-blue-600' : 'text-slate-500'}`}>
-                                {item.probability}%
-                              </span>
+                    {result.prediction.is_inconclusive ? (
+                      <div className="p-4 rounded-xl bg-slate-100 border border-slate-200/60 text-center">
+                        <p className="text-xs font-semibold text-slate-500">
+                          {lang === 'en' && 'Probability distribution withheld due to inconclusive reading'}
+                          {lang === 'si' && 'රෝග විනිශ්චය අපැහැදිලි බැවින් සම්භාවිතා ප්‍රතිශතයන් පෙන්විය නොහැක'}
+                          {lang === 'ta' && 'முடிவில்லாத வாசிப்பு காரணமாக நிகழ்தகவு பரவல் நிறுத்தி வைக்கப்பட்டுள்ளது'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {result.class_probabilities.map((item) => {
+                          const isTop = item.code === result.prediction.code;
+                          return (
+                            <div key={item.code} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 space-y-1">
+                              <div className="flex justify-between items-center text-xs">
+                                <span className={`font-semibold ${isTop ? 'text-blue-700' : 'text-slate-700'}`}>
+                                  {getLocalizedDisease(item.code, item.label)} <span className="text-slate-400 font-mono text-[10px]">({item.code})</span>
+                                </span>
+                                <span className={`font-bold ${isTop ? 'text-blue-600' : 'text-slate-500'}`}>
+                                  {item.probability}%
+                                </span>
+                              </div>
+                              <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                                <div 
+                                  className={`h-full rounded-full bg-gradient-to-r ${
+                                    isTop ? getRiskMeta(item.risk).fill : 'from-slate-400 to-slate-500'
+                                  }`}
+                                  style={{ width: `${item.probability}%` }}
+                                />
+                              </div>
                             </div>
-                            <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                              <div 
-                                className={`h-full rounded-full bg-gradient-to-r ${
-                                  isTop ? getRiskMeta(item.risk).fill : 'from-slate-400 to-slate-500'
-                                }`}
-                                style={{ width: `${item.probability}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
 

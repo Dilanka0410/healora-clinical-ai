@@ -7,6 +7,7 @@ import tensorflow as tf
 from PIL import Image
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
 
 app = FastAPI(title="Skin Lesion Multimodal AI", version="1.0.0")
 
@@ -38,59 +39,55 @@ LOCALIZATIONS = [
 ]
 LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 
-# Load Trained DenseNet Model
+# 1. Load Primary Diagnostic Model
 try:
-    print(f"⏳ Loading Keras model from: {MODEL_PATH}")
+    print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
     model = tf.keras.models.load_model(MODEL_PATH, compile=False)
-    print("✅ Model loaded successfully.")
+    print("✅ Diagnostic model loaded successfully.")
 except Exception as e:
     model = None
     print(f"⚠️ Model load error: {e}")
 
-def is_natural_dermoscopy_texture(img):
-    """
-    Blocks flat digital graphics, solid backgrounds, and digital text cards.
-    """
+# 2. Load Lightweight Zero-Training ImageNet Gatekeeper
+try:
+    print("⏳ Initializing MobileNetV2 Gatekeeper...")
+    gatekeeper_model = MobileNetV2(weights="imagenet")
+    print("✅ Gatekeeper online.")
+except Exception as e:
+    gatekeeper_model = None
+    print(f"⚠️ Gatekeeper load error: {e}")
+
+
+def is_natural_dermoscopy_texture(img: np.ndarray) -> bool:
+    """Blocks digital quote cards, flat backgrounds, and UI screenshots."""
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     
-    # 1. Reject if standard deviation of pixel values is too low (flat artificial image)
-    std_dev = np.std(gray)
-    if std_dev < 18.0:
+    if np.std(gray) < 18.0:
         return False
 
-    # 2. Check edge complexity: digital graphics have very few organic micro-edges
     edges = cv2.Canny(gray, 50, 150)
     edge_density = np.count_nonzero(edges) / (gray.shape[0] * gray.shape[1])
     
-    # Real lesions with hair, pores, and pigment networks have distinct texture density
-    # Pure flat quotes typically have either negligible edges or solely sharp line edges
     if edge_density < 0.008 or edge_density > 0.35:
         return False
         
     return True
 
-def is_valid_skin_image(image_bytes_or_path, min_skin_ratio=0.15):
-    if isinstance(image_bytes_or_path, str):
-        img = cv2.imread(image_bytes_or_path)
-    else:
-        nparr = np.frombuffer(image_bytes_or_path, np.uint8)
-        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
-    if img is None:
+def is_valid_skin_image(image_bytes: bytes, min_skin_ratio=0.15) -> bool:
+    nparr = np.frombuffer(image_bytes, np.uint8)
+    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+    if img is None or not is_natural_dermoscopy_texture(img):
         return False
 
-    if not is_natural_dermoscopy_texture(img):
-        return False
-
-    # Ignore bottom 10% (often captions/watermarks)
+    # Ignore bottom 10% (captions/margins)
     h, w, _ = img.shape
     crop = img[0:int(h * 0.9), :]
 
-    # YCrCb range (fair to dark tones)
     ycrcb = cv2.cvtColor(crop, cv2.COLOR_BGR2YCrCb)
     mask_ycrcb = cv2.inRange(ycrcb, np.array([0, 130, 70], dtype=np.uint8), np.array([255, 180, 135], dtype=np.uint8))
 
-    # HSV range for pale/bright skin
     hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
     mask_hsv = cv2.inRange(hsv, np.array([0, 15, 60], dtype=np.uint8), np.array([25, 255, 255], dtype=np.uint8))
 
@@ -99,12 +96,36 @@ def is_valid_skin_image(image_bytes_or_path, min_skin_ratio=0.15):
 
     return skin_ratio >= min_skin_ratio
 
+
+def is_everyday_object_or_scene(img_np: np.ndarray) -> tuple[bool, str]:
+    """Uses MobileNetV2 to intercept everyday objects, rooms, and scenes."""
+    if gatekeeper_model is None:
+        return False, ""
+
+    img_rgb = cv2.cvtColor(img_np, cv2.COLOR_BGR2RGB)
+    img_resized = cv2.resize(img_rgb, (224, 224))
+    x = preprocess_input(np.expand_dims(img_resized.astype(np.float32), axis=0))
+
+    preds = gatekeeper_model.predict(x, verbose=0)
+    top_pred = decode_predictions(preds, top=1)[0][0]
+    
+    label = top_pred[1].lower().replace('_', ' ')
+    confidence = float(top_pred[2])
+
+    # If an everyday object or scene is recognized with over 20% certainty
+    if confidence >= 0.20:
+        return True, f"{label} ({round(confidence * 100, 1)}%)"
+
+    return False, ""
+
+
 def apply_dull_razor(image_np: np.ndarray) -> np.ndarray:
     gray = cv2.cvtColor(image_np, cv2.COLOR_RGB2GRAY)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (17, 17))
     blackhat = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, kernel)
     _, thresh = cv2.threshold(blackhat, 10, 255, cv2.THRESH_BINARY)
     return cv2.inpaint(image_np, thresh, inpaintRadius=3, flags=cv2.INPAINT_TELEA)
+
 
 def vectorize_metadata(age: float, sex: str, localization: str) -> np.ndarray:
     meta = np.zeros((1, 19), dtype=np.float32)
@@ -116,6 +137,7 @@ def vectorize_metadata(age: float, sex: str, localization: str) -> np.ndarray:
     idx = LOC_TO_IDX.get(str(localization).strip().lower(), LOC_TO_IDX['unknown'])
     meta[0, 3 + idx] = 1.0
     return meta
+
 
 def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_clean_img):
     try:
@@ -185,9 +207,15 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
         print(f"⚠️ Grad-CAM failed: {e}")
         return None
 
+
 @app.get("/")
 def health_check():
-    return {"status": "online", "model_loaded": model is not None}
+    return {
+        "status": "online", 
+        "diagnostic_model_loaded": model is not None,
+        "gatekeeper_loaded": gatekeeper_model is not None
+    }
+
 
 @app.post("/predict")
 async def predict(
@@ -204,20 +232,28 @@ async def predict(
         pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
         img_np = np.array(pil_img)
 
-        # 1. Guardrail Validation Check
+        # Gate 1: Skin Density & Micro-texture check
         if not is_valid_skin_image(contents):
             raise HTTPException(
                 status_code=400,
-                detail="Invalid Input: Non-dermatological image detected. Please upload a valid skin lesion."
+                detail="Invalid Input: Non-dermatological image detected (texture/color failure)."
             )
 
-        # 2. Preprocessing & DullRazor Hair Suppression
+        # Gate 2: ImageNet Object/Scene Interceptor
+        is_obj, detected_label = is_everyday_object_or_scene(img_np)
+        if is_obj:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid Input: Detected non-medical scene '{detected_label}'. Please provide a close-up lesion photo."
+            )
+
+        # Preprocessing & DullRazor Hair Suppression
         clean_img = apply_dull_razor(img_np)
         resized = cv2.resize(clean_img, (224, 224))
         base_tensor = resized.astype(np.float32) / 255.0
         meta_vec = vectorize_metadata(age, sex, localization)
 
-        # 3. 5-Fold Test-Time Augmentation (TTA)
+        # 5-Fold Test-Time Augmentation (TTA)
         tta_variants = [
             base_tensor,
             np.fliplr(base_tensor),
@@ -236,7 +272,7 @@ async def predict(
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
 
-        # 4. Grad-CAM Calculation
+        # Grad-CAM Heatmap
         single_img_tensor = np.expand_dims(base_tensor, axis=0)
         gradcam_overlay = generate_multimodal_gradcam(
             model=model,

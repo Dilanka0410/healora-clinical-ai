@@ -259,14 +259,35 @@ export default function App() {
     }
   }, []);
 
-  const loginAs = (role) => {
-    const user = role === 'clinician' 
-      ? { name: 'Dr. Perera', role: 'Dermatologist', email: 'dr.perera@healora.org' }
-      : { name: 'Demo Patient', role: 'Patient', email: 'patient@demo.com' };
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (!authEmail) return;
+    
+    let user;
+    if (authEmail.includes('dr.perera')) {
+      user = { name: 'Dr. Nuwan Perera (MD)', role: 'Consultant Dermatologist', email: authEmail };
+    } else {
+      user = { name: 'Kasun Jayawardena', role: 'Patient', email: authEmail };
+    }
     
     setCurrentUser(user);
     localStorage.setItem('healora_session', JSON.stringify(user));
     setShowAuthModal(false);
+    setAuthEmail('');
+    setAuthPassword('');
+  };
+
+  const prefillDemo = (role) => {
+    if (role === 'clinician') {
+      setAuthEmail('dr.perera@healora.org');
+      setAuthPassword('demo_password_123');
+    } else {
+      setAuthEmail('patient@demo.com');
+      setAuthPassword('demo_password_123');
+    }
   };
 
   const logout = () => {
@@ -657,7 +678,10 @@ export default function App() {
                     <User className="w-4 h-4 text-blue-800" />
                   </div>
                   <div className="hidden sm:flex flex-col text-left">
-                    <span className="text-[11px] font-bold text-white leading-tight">{currentUser.name}</span>
+                    <span className="text-[11px] font-bold text-white leading-tight flex items-center gap-1">
+                      {currentUser.name}
+                      {currentUser.role.includes('Dermatologist') && <ShieldCheck className="w-3 h-3 text-emerald-400" />}
+                    </span>
                     <span className="text-[9px] text-blue-200 uppercase tracking-wide">{currentUser.role}</span>
                   </div>
                   {/* Logout Tooltip */}
@@ -1465,31 +1489,53 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-3">
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Email Address</label>
+                <input 
+                  type="email" 
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="name@domain.com"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
+                <input 
+                  type="password" 
+                  required
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                />
+              </div>
               <button 
-                onClick={() => loginAs('clinician')}
-                className="w-full p-4 flex items-center gap-4 bg-white border border-slate-200 hover:border-blue-500 hover:bg-blue-50 rounded-2xl transition cursor-pointer text-left group"
+                type="submit"
+                className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition shadow-sm cursor-pointer mt-2"
               >
-                <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-                  <Stethoscope className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900">Clinician / Dermatologist</h4>
-                  <p className="text-[10px] text-slate-500 font-medium">dr.perera@healora.org</p>
-                </div>
+                Sign In to Clinical Suite
               </button>
-              <button 
-                onClick={() => loginAs('patient')}
-                className="w-full p-4 flex items-center gap-4 bg-white border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50 rounded-2xl transition cursor-pointer text-left group"
-              >
-                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-                  <User className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900">Patient</h4>
-                  <p className="text-[10px] text-slate-500 font-medium">patient@demo.com</p>
-                </div>
-              </button>
+            </form>
+
+            <div className="pt-4 border-t border-slate-100 space-y-3">
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center">Quick Demo Login</p>
+              <div className="flex gap-2">
+                <button 
+                  onClick={() => prefillDemo('clinician')}
+                  className="flex-1 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Stethoscope className="w-3.5 h-3.5" /> Doctor Demo
+                </button>
+                <button 
+                  onClick={() => prefillDemo('patient')}
+                  className="flex-1 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <User className="w-3.5 h-3.5" /> Patient Demo
+                </button>
+              </div>
             </div>
           </div>
         </div>

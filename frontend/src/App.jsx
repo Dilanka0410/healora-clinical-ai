@@ -260,6 +260,7 @@ export default function App() {
     }
   }, []);
 
+  const [authName, setAuthName] = useState('');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
 
@@ -267,25 +268,36 @@ export default function App() {
     e.preventDefault();
     if (!authEmail) return;
     
-    let user;
-    if (authEmail.includes('dr.perera')) {
-      user = { name: 'Dr. Nuwan Perera (MD)', role: 'Consultant Dermatologist', email: authEmail };
-    } else {
-      user = { name: 'Kasun Jayawardena', role: 'Patient', email: authEmail };
+    let finalName = authName.trim();
+    if (!finalName) {
+      const prefix = authEmail.split('@')[0];
+      finalName = prefix
+        .replace(/[._-]/g, ' ')
+        .replace(/\b\w/g, char => char.toUpperCase());
     }
+
+    let role = 'Patient';
+    if (authEmail.includes('dr.') || authEmail.includes('doctor') || authEmail.includes('clinician')) {
+      role = 'Consultant Dermatologist';
+    }
+    
+    const user = { name: finalName, role: role, email: authEmail };
     
     setCurrentUser(user);
     localStorage.setItem('healora_session', JSON.stringify(user));
     setShowAuthModal(false);
     setAuthEmail('');
     setAuthPassword('');
+    setAuthName('');
   };
 
   const prefillDemo = (role) => {
     if (role === 'clinician') {
+      setAuthName('Dr. Nuwan Perera (MD)');
       setAuthEmail('dr.perera@healora.org');
       setAuthPassword('demo_password_123');
     } else {
+      setAuthName('Kasun Jayawardena');
       setAuthEmail('patient@demo.com');
       setAuthPassword('demo_password_123');
     }
@@ -1551,6 +1563,16 @@ export default function App() {
               </button>
             </div>
             <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Full Name (Optional)</label>
+                <input 
+                  type="text" 
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  placeholder="Dr. John Doe"
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                />
+              </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">Email Address</label>
                 <input 

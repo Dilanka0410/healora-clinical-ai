@@ -256,7 +256,7 @@ async def predict(
             })
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
-        is_inconclusive = confidence < 65.0
+        is_inconclusive = confidence < 40.0
 
         return {
             "prediction": {

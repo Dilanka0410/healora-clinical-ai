@@ -931,7 +931,7 @@ export default function App() {
                           Uncertain / Inconclusive
                         </h3>
                         <p className="text-sm text-rose-800 font-medium">
-                          The confidence score is below the safe diagnostic threshold (65%). We cannot provide a reliable diagnosis.
+                          The confidence score is below the safe diagnostic threshold (40%). We cannot provide a reliable diagnosis.
                         </p>
                       </div>
                       <div className="flex items-center gap-4">

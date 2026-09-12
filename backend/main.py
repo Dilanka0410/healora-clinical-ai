@@ -5,11 +5,13 @@ import base64
 import numpy as np
 import tensorflow as tf
 from PIL import Image
+from pydantic import BaseModel
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
+from google import genai
 
-app = FastAPI(title="Skin Lesion Multimodal AI", version="1.0.0")
+app = FastAPI(title="Healora PRO - Clinical AI Engine", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -19,6 +21,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ----------------- Configurations & Constants -----------------
 MODEL_PATH = os.path.join(os.path.dirname(__file__), "models", "densenet_multimodal_model.keras")
 CLASSES = ['nv', 'mel', 'bkl', 'bcc', 'akiec', 'vasc', 'df']
 
@@ -39,7 +42,8 @@ LOCALIZATIONS = [
 ]
 LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 
-# 1. Load Primary Diagnostic Model
+# ----------------- Model Initialization -----------------
+# 1. Primary Diagnostic DenseNet Model
 try:
     print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
     model = tf.keras.models.load_model(MODEL_PATH, compile=False)
@@ -48,7 +52,7 @@ except Exception as e:
     model = None
     print(f"⚠️ Model load error: {e}")
 
-# 2. Load Lightweight Zero-Training ImageNet Gatekeeper
+# 2. Lightweight Zero-Training ImageNet Gatekeeper
 try:
     print("⏳ Initializing MobileNetV2 Gatekeeper...")
     gatekeeper_model = MobileNetV2(weights="imagenet")
@@ -57,7 +61,17 @@ except Exception as e:
     gatekeeper_model = None
     print(f"⚠️ Gatekeeper load error: {e}")
 
+# 3. Google Gemini Client Setup
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE")
+try:
+    ai_client = genai.Client(api_key=GEMINI_API_KEY)
+    print("✅ Gemini Clinical Assistant client configured.")
+except Exception as e:
+    ai_client = None
+    print(f"⚠️ Gemini client warning: {e}")
 
+
+# ----------------- Helper Functions & Guardrails -----------------
 def is_natural_dermoscopy_texture(img: np.ndarray) -> bool:
     """Blocks digital quote cards, flat backgrounds, and UI screenshots."""
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -112,7 +126,6 @@ def is_everyday_object_or_scene(img_np: np.ndarray) -> tuple[bool, str]:
     label = top_pred[1].lower().replace('_', ' ')
     confidence = float(top_pred[2])
 
-    # If an everyday object or scene is recognized with over 20% certainty
     if confidence >= 0.20:
         return True, f"{label} ({round(confidence * 100, 1)}%)"
 
@@ -208,12 +221,14 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
         return None
 
 
+# ----------------- API Endpoints -----------------
 @app.get("/")
 def health_check():
     return {
         "status": "online", 
         "diagnostic_model_loaded": model is not None,
-        "gatekeeper_loaded": gatekeeper_model is not None
+        "gatekeeper_loaded": gatekeeper_model is not None,
+        "gemini_active": ai_client is not None
     }
 
 
@@ -309,3 +324,38 @@ async def predict(
         raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ----------------- Gemini Clinical Chatbot -----------------
+class ChatRequest(BaseModel):
+    message: str
+    language: str = "en"  # "en" or "si"
+
+CLINICAL_SYSTEM_PROMPT = """
+You are Healora Clinical AI, an empathetic, highly specialized tele-dermatology assistant tailored for South Asian / brown skin contexts.
+Guidelines:
+1. Provide accurate, evidence-based dermatological guidance (ABCDE criteria, sun defense, Fitzpatrick IV/V phototypes).
+2. Answer naturally in the requested language (English or natural, professional Sinhala).
+3. Be concise (2-4 sentences max per response) suitable for a compact clinical widget.
+4. Strictly disclaim: Always remind the patient to consult a board-certified dermatologist for definitive diagnosis or biopsy. Never prescribe medication dosages directly.
+"""
+
+@app.post("/chat")
+async def clinical_chat(req: ChatRequest):
+    if ai_client is None:
+        return {
+            "reply": "Clinical Assistant service is offline. Please consult a board-certified dermatologist directly for urgent evaluations."
+        }
+
+    try:
+        prompt = f"System: {CLINICAL_SYSTEM_PROMPT}\nUser Language: {req.language}\nUser: {req.message}"
+        response = ai_client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt
+        )
+        return {"reply": response.text.strip()}
+    except Exception as e:
+        print(f"⚠️ Gemini chat error: {e}")
+        return {
+            "reply": "Our clinical triage assistant is temporarily busy. For suspicious lesions, please schedule a clinical consultation."
+        }

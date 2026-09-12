@@ -464,28 +464,50 @@ export default function App() {
     setHistoryList([]);
   };
 
+  const getInstructionIcon = (title) => {
+    const t = title.toLowerCase();
+    if (t.includes('surveillance') || t.includes('monitor')) return <Eye className="w-5 h-5 text-blue-600" />;
+    if (t.includes('photoprotection') || t.includes('uv') || t.includes('shield')) return <ShieldCheck className="w-5 h-5 text-blue-600" />;
+    if (t.includes('red-flag') || t.includes('intervention') || t.includes('trauma')) return <AlertTriangle className="w-5 h-5 text-blue-600" />;
+    if (t.includes('follow-up') || t.includes('booking')) return <Calendar className="w-5 h-5 text-blue-600" />;
+    if (t.includes('referral') || t.includes('consultation')) return <Stethoscope className="w-5 h-5 text-blue-600" />;
+    if (t.includes('handoff')) return <Download className="w-5 h-5 text-blue-600" />;
+    if (t.includes('quality check')) return <Camera className="w-5 h-5 text-blue-600" />;
+    return <Info className="w-5 h-5 text-blue-600" />;
+  };
+
   const getRiskMeta = (risk = '') => {
     if (risk.includes('Critical')) return {
       badge: 'bg-rose-50 text-rose-700 border-rose-200',
       fill: 'from-rose-500 to-red-600',
       ring: 'stroke-rose-600',
+      containerClass: 'border-rose-300 bg-white shadow-lg shadow-rose-900/5',
+      impressionClass: 'bg-rose-50 border-rose-200 text-rose-900',
       label: { en: 'Critical Risk', si: 'අධි අවදානම් (Critical)', ta: 'மிகவும் தீவிரமானது (Critical)' },
       icon: <ShieldAlert className="w-5 h-5 text-rose-600" />,
+      impression: {
+        en: "Suspicious structural atypia identified. Immediate clinical intervention and formal histopathology required.",
+        si: "සැකසහිත ව්‍යුහාත්මක වෙනස්කම් හඳුනාගෙන ඇත. කඩිනම් වෛද්‍ය මැදිහත්වීමක් සහ පටක පරීක්ෂාවක් (Histopathology) අවශ්‍ය වේ.",
+        ta: "சந்தேகத்திற்குரிய கட்டமைப்பு மாற்றங்கள் கண்டறியப்பட்டுள்ளன. உடனடி மருத்துவ தலையீடு மற்றும் திசு பரிசோதனை (Histopathology) தேவை."
+      }[lang],
       advice: {
         en: [
-          "Urgent Referral: Book a comprehensive dermoscopic biopsy with a certified dermatologist immediately.",
-          "Avoid Irritation: Do not scratch, pick, or apply chemical or cosmetic ointments to the area.",
-          "Document Changes: Take clear high-resolution photos with a millimeter ruler to track rapid evolution."
+          "Urgent Specialist Referral: Consult a board-certified Dermatologist or Onco-Surgeon within 7–14 days for complete excisional biopsy.",
+          "Strict Non-Intervention: Do NOT scratch, manipulate, apply topical home remedies, or expose the region to unshielded sunlight.",
+          "Symptom & Lymph Node Monitoring: Monitor for tenderness, ulceration, or regional lymph node swelling.",
+          "Dossier Handoff: Export and present the Certified Healora AI Dossier (with Grad-CAM structural maps) directly to your specialist."
         ],
         si: [
           "හදිසි යොමුකිරීම: කඩිනමින් විශේෂඥ චර්ම රෝග වෛද්‍යවරයකු හමුවී Biopsy පරීක්ෂණයක් සඳහා යොමුවන්න.",
           "ස්පර්ශයෙන් වළකින්න: මෙම ස්ථානය කැසීම, පීඩනය යෙදීම හෝ විවිධ ආලේපන ගැල්වීමෙන් වළකින්න.",
-          "වෙනස්වීම් නිරීක්ෂණය: මිලිමීටර් පරිමාණයක් සහිතව පැහැදිලි ඡායාරූප ලබාගෙන වෙනස්වීම් සටහන් කරගන්න."
+          "රෝග ලක්ෂණ නිරීක්ෂණය: වේදනාවක්, තුවාල වීමක් හෝ වසා ගැටිති ඉදිමීමක් ඇත්දැයි විමසිලිමත් වන්න.",
+          "වාර්තාව ලබාදීම: Healora AI වාර්තාව PDF ලෙස ලබාගෙන ඔබේ වෛද්‍යවරයාට පෙන්වන්න."
         ],
         ta: [
           "அவசர பரிந்துரை: உடனடியாக ஒரு தோல் மருத்துவ நிபுணரை அணுகி பயாப்ஸி (Biopsy) பரிசோதனை செய்யவும்.",
           "உராய்வைத் தவிர்க்கவும்: அப்பகுதியில் சொறிவதையோ அல்லது களிம்புகளைப் பூசுவதையோ தவிர்க்கவும்.",
-          "மாற்றங்களை கவனிக்கவும்: அளவுகளில் ஏற்படும் மாற்றங்களை தெளிவான புகைப்படங்கள் எடுத்து பதிவு செய்யவும்."
+          "அறிகுறிகள் கண்காணிப்பு: வலி, புண் அல்லது நிணநீர் முனைகள் வீக்கம் உள்ளதா என கண்காணிக்கவும்.",
+          "அறிக்கை சமர்ப்பிப்பு: Healora AI அறிக்கையை PDF ஆக பதிவிறக்கம் செய்து உங்கள் மருத்துவரிடம் காண்பிக்கவும்."
         ]
       }[lang]
     };
@@ -493,23 +515,33 @@ export default function App() {
       badge: 'bg-orange-50 text-orange-700 border-orange-200',
       fill: 'from-orange-500 to-amber-600',
       ring: 'stroke-orange-500',
+      containerClass: 'border-orange-300 bg-white shadow-lg shadow-orange-900/5',
+      impressionClass: 'bg-orange-50 border-orange-200 text-orange-900',
       label: { en: 'High Risk', si: 'ඉහළ අවදානමක් (High Risk)', ta: 'அதிக அபாயம் (High Risk)' },
       icon: <AlertTriangle className="w-5 h-5 text-orange-600" />,
+      impression: {
+        en: "Suspicious structural atypia identified. Immediate clinical intervention and formal histopathology required.",
+        si: "සැකසහිත ව්‍යුහාත්මක වෙනස්කම් හඳුනාගෙන ඇත. කඩිනම් වෛද්‍ය මැදිහත්වීමක් අවශ්‍ය වේ.",
+        ta: "சந்தேகத்திற்குரிய கட்டமைப்பு மாற்றங்கள் கண்டறியப்பட்டுள்ளன. உடனடி மருத்துவ தலையீடு தேவை."
+      }[lang],
       advice: {
         en: [
-          "Specialist Evaluation: Schedule an in-person clinical exam within 1 to 2 weeks.",
-          "Local Protection: Shield the lesion strictly from direct UV sunlight using physical covers or UPF 50+ clothing.",
-          "Monitor Margins: Note whether bleeding, spontaneous crusting, or diameter expansion occurs."
+          "Urgent Specialist Referral: Consult a board-certified Dermatologist or Onco-Surgeon within 7–14 days for complete excisional biopsy.",
+          "Strict Non-Intervention: Do NOT scratch, manipulate, apply topical home remedies, or expose the region to unshielded sunlight.",
+          "Symptom & Lymph Node Monitoring: Monitor for tenderness, ulceration, or regional lymph node swelling.",
+          "Dossier Handoff: Export and present the Certified Healora AI Dossier (with Grad-CAM structural maps) directly to your specialist."
         ],
         si: [
           "විශේෂඥ පරීක්ෂාව: සති 1-2ක් ඇතුළත රෝහලක චර්ම රෝග සායනයකට යොමුවන්න.",
-          "සූර්යාලෝකයෙන් ආවරණය: ලපය මතට සෘජුවම හිරු එළිය නොවැටෙන සේ ඇඳුම් හෝ ආවරණ භාවිත කරන්න.",
-          "දාර නිරීක්ෂණය: ලපයේ ලේ ගැලීමක්, කොරපොතු ඇතිවීමක් හෝ විශාල වීමක් සිදුවේදැයි විමසිලිමත් වන්න."
+          "සූර්යාලෝකයෙන් ආවරණය: ලපය මතට සෘජුවම හිරු එළිය නොවැටෙන සේ ආවරණ භාවිත කරන්න.",
+          "රෝග ලක්ෂණ නිරීක්ෂණය: වේදනාවක්, තුවාල වීමක් හෝ වසා ගැටිති ඉදිමීමක් ඇත්දැයි විමසිලිමත් වන්න.",
+          "වාර්තාව ලබාදීම: Healora AI වාර්තාව PDF ලෙස ලබාගෙන ඔබේ වෛද්‍යවරයාට පෙන්වන්න."
         ],
         ta: [
           "நிபுணர் பரிசோதனை: 1 முதல் 2 வாரங்களுக்குள் தோல் மருத்துவரை அணுகவும்.",
           "சூரிய ஒளி பாதுகாப்பு: நேரடி சூரிய ஒளி படாதவாறு உடைகளால் மூடவும்.",
-          "கண்காணிப்பு: ரத்தப்போக்கு, செதில்கள் ஏற்படுதல் அல்லது அளவு விரிவடைவதைக் கவனிக்கவும்."
+          "அறிகுறிகள் கண்காணிப்பு: வலி, புண் அல்லது நிணநீர் முனைகள் வீக்கம் உள்ளதா என கண்காணிக்கவும்.",
+          "அறிக்கை சமர்ப்பிப்பு: Healora AI அறிக்கையை PDF ஆக பதிவிறக்கம் செய்து உங்கள் மருத்துவரிடம் காண்பிக்கவும்."
         ]
       }[lang]
     };
@@ -517,23 +549,30 @@ export default function App() {
       badge: 'bg-amber-50 text-amber-700 border-amber-200',
       fill: 'from-amber-400 to-yellow-500',
       ring: 'stroke-amber-500',
+      containerClass: 'border-amber-300 bg-white shadow-lg shadow-amber-900/5',
+      impressionClass: 'bg-amber-50 border-amber-200 text-amber-900',
       label: { en: 'Moderate Risk', si: 'මධ්‍යස්ථ අවදානමක් (Moderate)', ta: 'மிதமான அபாயம் (Moderate)' },
       icon: <Info className="w-5 h-5 text-amber-600" />,
+      impression: {
+        en: "Solar-induced intraepidermal keratinocyte dysplasia. Elevated risk of cutaneous malignancy transition.",
+        si: "සූර්ය කිරණ නිසා සමේ සෛල වල ඇතිවූ වෙනස්කම් (Dysplasia). පිළිකාමය තත්ත්වයක් දක්වා වර්ධනය වීමේ අවදානමක් ඇත.",
+        ta: "சூரிய ஒளியால் தோலில் ஏற்பட்ட மாற்றங்கள் (Dysplasia). புற்றுநோயாக மாறும் அபாயம் உள்ளது."
+      }[lang],
       advice: {
         en: [
-          "Routine Clinical Review: Present this finding at your next routine dermatological checkup.",
-          "Sunscreen Protocol: Apply broad-spectrum mineral sunscreen (SPF 50+) over and around the area.",
-          "Monthly Self-Checks: Re-evaluate using ABCDE guidelines every 30 days."
+          "Elective Dermoscopy Booking: Schedule a specialist appointment within 30–45 days to discuss targeted field therapies.",
+          "Aggressive UV Shielding: Strict daily application of broad-spectrum SPF 50+ sunscreen and protective headwear.",
+          "Trauma Prevention: Avoid scratching or scraping keratotic crusts to prevent secondary bacterial infection."
         ],
         si: [
-          "සාමාන්‍ය පරීක්ෂාව: ඔබගේ ඊළඟ වෛද්‍ය හමුවීමේදී මෙම ලපය පෙන්වා සාකච්ඡා කරන්න.",
-          "සන්ස්ක්‍රීන් භාවිතය: මෙම ප්‍රදේශය වටා SPF 50+ සන්ස්ක්‍රීන් නිතිපතා ආලේප කරන්න.",
-          "මාසික ස්වයං පරීක්ෂාව: සෑම දින 30කට වරක් ABCDE මූලධර්ම අනුව ලපය වෙනස් වී ඇත්දැයි බලන්න."
+          "සාමාන්‍ය පරීක්ෂාව: දින 30-45ක් ඇතුළත වෛද්‍යවරයකු හමුවී ප්‍රතිකාර සඳහා යොමුවන්න.",
+          "දැඩි සූර්ය ආරක්ෂාව: දිනපතා SPF 50+ සන්ස්ක්‍රීන් ආලේප කරන්න සහ හිස්වැසුම් පළඳින්න.",
+          "ආසාදන වළක්වා ගැනීම: කබොල්ල කැසීමෙන් හෝ සූරා දැමීමෙන් වළකින්න."
         ],
         ta: [
-          "வழக்கமான பரிசோதனை: அடுத்த மருத்துவ பரிசோதனையின் போது இதை மருத்துவரிடம் காண்பிக்கவும்.",
-          "சன்ஸ்கிரீன் பயன்பாடு: இப்பகுதியில் SPF 50+ சன்ஸ்கிரீனை தொடர்ந்து பூசவும்.",
-          "சுய பரிசோதனை: ஒவ்வொரு 30 நாட்களுக்கும் ABCDE விதிகளின்படி கண்காணிக்கவும்."
+          "வழக்கமான பரிசோதனை: 30-45 நாட்களுக்குள் மருத்துவரை அணுகி சிகிச்சை பெறவும்.",
+          "கடுமையான சூரிய பாதுகாப்பு: தினமும் SPF 50+ சன்ஸ்கிரீன் மற்றும் தொப்பியைப் பயன்படுத்தவும்.",
+          "காயம் தவிர்த்தல்: செதில்களைச் சொறிவதையோ அல்லது உரிப்பதையோ தவிர்க்கவும்."
         ]
       }[lang]
     };
@@ -541,21 +580,25 @@ export default function App() {
       badge: 'bg-slate-100 text-slate-700 border-slate-300',
       fill: 'from-slate-400 to-slate-500',
       ring: 'stroke-slate-500',
+      containerClass: 'border-slate-300 bg-white shadow-lg shadow-slate-900/5',
+      impressionClass: 'bg-slate-50 border-slate-200 text-slate-900',
       label: { en: 'Inconclusive', si: 'අපැහැදිලි', ta: 'முடிவில்லாதது' },
       icon: <AlertCircle className="w-5 h-5 text-slate-600" />,
+      impression: {
+        en: "Diagnostic Ambiguity. The AI confidence is below the diagnostic threshold for a definitive triage.",
+        si: "අපැහැදිලි තත්ත්වයක්: රෝග විනිශ්චය සඳහා AI පද්ධතියට ප්‍රමාණවත් නිරවද්‍යතාවයක් නොමැත.",
+        ta: "நோயறிதல் தெளிவின்மை: AI அமைப்பால் இதை தெளிவாக கண்டறிய முடியவில்லை."
+      }[lang],
       advice: {
         en: [
-          "Diagnostic Ambiguity: The AI confidence is below the diagnostic threshold.",
           "Image Quality Check: Re-capture with better lighting and closer focus.",
           "Specialist Consultation: We strongly recommend having this evaluated by a professional."
         ],
         si: [
-          "අපැහැදිලි තත්ත්වයක්: රෝග විනිශ්චය සඳහා AI පද්ධතියට ප්‍රමාණවත් නිරවද්‍යතාවයක් නොමැත.",
           "පැහැදිලි ඡායාරූපයක්: ආලෝකය හොඳින් ඇතිව නැවත ඡායාරූපයක් ලබාගෙන පරීක්ෂා කරන්න.",
           "වෛද්‍ය උපදෙස්: කරුණාකර විශේෂඥ වෛද්‍යවරයෙකු හමුවන්න."
         ],
         ta: [
-          "நோயறிதல் தெளிவின்மை: AI அமைப்பால் இதை தெளிவாக கண்டறிய முடியவில்லை.",
           "படத்தின் தரம்: நல்ல வெளிச்சத்துடன் மீண்டும் புகைப்படம் எடுக்கவும்.",
           "மருத்துவ ஆலோசனை: மருத்துவ நிபுணரை அணுகுமாறு பரிந்துரைக்கிறோம்."
         ]
@@ -565,23 +608,33 @@ export default function App() {
       badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       fill: 'from-teal-500 to-emerald-600',
       ring: 'stroke-emerald-500',
+      containerClass: 'border-emerald-300 bg-white shadow-lg shadow-emerald-900/5',
+      impressionClass: 'bg-emerald-50 border-emerald-200 text-emerald-900',
       label: { en: 'Low Risk / Benign', si: 'අවම අවදානමක් / සාමාන්‍ය (Benign)', ta: 'குறைந்த அபாயம் / சாதாரணமானது (Benign)' },
       icon: <ShieldCheck className="w-5 h-5 text-emerald-600" />,
+      impression: {
+        en: "High statistical likelihood of benign melanocytic architecture. Zero urgent histopathological red flags detected.",
+        si: "සෞම්‍ය තත්ත්වයක්: මෙය පිළිකාමය නොවන සාමාන්‍ය ලපයක් වීමේ සම්භාවිතාව ඉතා ඉහළයි. හදිසි අවදානම් ලක්ෂණ කිසිවක් හඳුනාගෙන නොමැත.",
+        ta: "பாதிப்பில்லாத நிலை: இது புற்றுநோய் அல்லாத சாதாரண தழும்பாக இருக்க அதிக வாய்ப்புள்ளது. அவசர ஆபத்து அறிகுறிகள் எதுவும் கண்டறியப்படவில்லை."
+      }[lang],
       advice: {
         en: [
-          "Benign Indication: High statistical likelihood of a non-malignant skin lesion.",
-          "Continuous Baseline: Keep an annual full-body photographic record of mole topography.",
-          "Normal Skincare: Maintain adequate skin hydration and daily UV defense without aggressive interventions."
+          "Active Self-Surveillance: Perform monthly self-monitoring using the ABCDE Protocol under natural daylight (check Asymmetry, Border, Color, Diameter >6mm, and Evolution).",
+          "Photoprotection & Barrier Maintenance: Apply broad-spectrum SPF 50+ UVA/UVB sunscreen 20 minutes before UV exposure. Avoid aggressive mechanical abrasion over the lesion.",
+          "Red-Flag Escalation Triggers: Seek urgent clinical re-evaluation if the lesion exhibits spontaneous bleeding, active oozing, persistent pruritus (itching), or rapid elevation.",
+          "Follow-up Interval: Schedule routine dermoscopic baseline re-capture or automated longitudinal comparison within 6–12 months."
         ],
         si: [
-          "සෞම්‍ය තත්ත්වයක්: මෙය පිළිකාමය නොවන සාමාන්‍ය ලපයක් වීමේ සම්භාවිතාව ඉතා ඉහළයි.",
-          "වාර්ෂික නිරීක්ෂණය: වසරකට වරක් ශරීරයේ ඇති ලප වල ඡායාරූප ගෙන වෙනස්කම් නොමැති බව තහවුරු කරගන්න.",
-          "සාමාන්‍ය සම රැකවරණය: සමෙහි තෙතමනය ආරක්ෂා කරගනිමින් සාමාන්‍ය හිරු ආවරණ ක්‍රම අනුගමනය කරන්න."
+          "මාසික ස්වයං පරීක්ෂාව: ස්වභාවික ආලෝකය යටතේ ABCDE මූලධර්ම භාවිතයෙන් ලපය නිරීක්ෂණය කරන්න.",
+          "සූර්ය ආරක්ෂාව: හිරු එළියට නිරාවරණය වීමට මිනිත්තු 20 කට පෙර SPF 50+ සන්ස්ක්‍රීන් ආලේප කරන්න. ලපය මත තදින් ඇතිල්ලීමෙන් වළකින්න.",
+          "අවදානම් ලක්ෂණ: හදිසියේ ලේ ගැලීමක්, ස්‍රාවයක් ගැලීමක්, දිගටම පවතින කැසීමක් හෝ ලපය වේගයෙන් ඉහළට මතු වීමක් සිදුවුවහොත් වහාම වෛද්‍යවරයකු හමුවන්න.",
+          "නැවත පරීක්ෂාව: මාස 6-12ක් ඇතුළත නැවත Healora මඟින් පරීක්ෂා කර වෙනස්කම් නිරීක්ෂණය කරන්න."
         ],
         ta: [
-          "பாதிப்பில்லாத நிலை: இது புற்றுநோய் அல்லாத சாதாரண தழும்பாக இருக்க அதிக வாய்ப்புள்ளது.",
-          "வருடாந்திர கண்காணிப்பு: ஆண்டுக்கு ஒருமுறை புகைப்படங்கள் எடுத்து மாற்றங்கள் இல்லை என்பதை உறுதிப்படுத்தவும்.",
-          "தோல் பராமரிப்பு: தோலின் ஈரப்பதத்தைப் பாதுகாத்து வழக்கமான சூரிய ஒளி தடுப்பு முறைகளைப் பின்பற்றவும்."
+          "சுய கண்காணிப்பு: இயற்கை வெளிச்சத்தில் ABCDE விதிகளைப் பயன்படுத்தி மச்சத்தை கண்காணிக்கவும்.",
+          "சூரிய பாதுகாப்பு: வெயிலில் செல்வதற்கு 20 நிமிடங்களுக்கு முன் SPF 50+ சன்ஸ்கிரீன் பூசவும். மச்சத்தின் மீது கடுமையாக தேய்ப்பதைத் தவிர்க்கவும்.",
+          "ஆபத்து அறிகுறிகள்: தன்னிச்சையான ரத்தப்போக்கு, திரவம் கசிதல், தொடர்ச்சியான அரிப்பு அல்லது விரைவான வளர்ச்சி ஏற்பட்டால் உடனடியாக மருத்துவரை அணுகவும்.",
+          "மறுபரிசோதனை: 6-12 மாதங்களுக்குள் மீண்டும் Healora மூலம் பரிசோதித்து மாற்றங்களைக் கண்காணிக்கவும்."
         ]
       }[lang]
     };
@@ -1211,8 +1264,8 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className={`border-2 rounded-3xl p-6 space-y-5 ${getRiskMeta(result.prediction.risk_level).containerClass}`}>
+                  <div className="flex items-center justify-between border-b border-black/5 pb-3">
                     <div className="flex items-center gap-3">
                       <img 
                         src={DOCTOR_IMG} 
@@ -1220,31 +1273,60 @@ export default function App() {
                         className="w-10 h-10 rounded-xl object-cover ring-1 ring-blue-500/20"
                       />
                       <div>
-                        <h4 className="text-sm font-bold text-slate-900">{t.directivesTitle}</h4>
-                        <p className="text-[11px] text-slate-500">Protocol: {getRiskMeta(result.prediction.risk_level).label[lang]}</p>
+                        <h4 className="text-base font-black text-slate-900">{t.directivesTitle}</h4>
+                        <p className="text-[11px] font-bold text-slate-500">PROTOCOL: {getRiskMeta(result.prediction.risk_level).label[lang].toUpperCase()}</p>
                       </div>
                     </div>
                     
                     <button 
                       onClick={() => window.print()}
-                      className="no-print flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-xs transition cursor-pointer"
+                      className="no-print flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white shadow-xs transition cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" /> {t.exportPdf}
                     </button>
                   </div>
 
-                  <div className="space-y-2 pt-1">
-                    {getRiskMeta(result.prediction.risk_level).advice.map((item, idx) => (
-                      <div key={idx} className="flex items-start gap-3 p-3 bg-slate-50 border border-slate-200/80 rounded-xl text-xs text-slate-700">
-                        <span className="w-5 h-5 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center flex-shrink-0 text-[11px]">
-                          {idx + 1}
-                        </span>
-                        <p className="leading-relaxed">{item}</p>
+                  <div className="space-y-4 pt-1">
+                    {getRiskMeta(result.prediction.risk_level).impression && (
+                      <div className={`p-4 border rounded-2xl text-sm font-medium ${getRiskMeta(result.prediction.risk_level).impressionClass}`}>
+                        <div className="flex items-center gap-2 mb-1">
+                          <Sparkles className="w-4 h-4 opacity-70" />
+                          <span className="font-bold tracking-wide uppercase text-xs opacity-90">
+                            {{ en: 'Clinical Impression', si: 'සායනික නිගමනය', ta: 'மருத்துவ முடிவு' }[lang]}
+                          </span>
+                        </div>
+                        <p className="leading-relaxed opacity-95">
+                          {getRiskMeta(result.prediction.risk_level).impression}
+                        </p>
                       </div>
-                    ))}
+                    )}
+                    
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {getRiskMeta(result.prediction.risk_level).advice.map((item, idx) => {
+                        const hasTitle = item.includes(':');
+                        const title = hasTitle ? item.split(':')[0] : `Step ${idx + 1}`;
+                        const content = hasTitle ? item.substring(item.indexOf(':') + 1).trim() : item;
+                        
+                        return (
+                          <div key={idx} className="flex flex-col p-4 bg-slate-50 border border-slate-200/80 rounded-2xl shadow-sm hover:shadow-md transition duration-300">
+                            <div className="flex items-center gap-2 mb-2">
+                              <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center flex-shrink-0 shadow-sm">
+                                {getInstructionIcon(title)}
+                              </div>
+                              <h5 className="text-sm font-bold text-slate-900 leading-tight">
+                                {title}
+                              </h5>
+                            </div>
+                            <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                              {content}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <p className="text-[10px] text-slate-400 pt-2 border-t border-slate-100 leading-normal">
+                  <p className="text-[10px] text-slate-400 pt-3 border-t border-black/5 leading-normal">
                     {t.disclaimer}
                   </p>
                 </div>

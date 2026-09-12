@@ -297,6 +297,11 @@ export default function App() {
   };
 
   const startCamera = async () => {
+    if (!currentUser) {
+      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
+      setShowAuthModal(true);
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ 
         video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } 
@@ -317,6 +322,13 @@ export default function App() {
   };
 
   const captureFromVideo = () => {
+    if (!currentUser) {
+      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
+      setShowAuthModal(true);
+      stopCamera();
+      return;
+    }
+
     const videoEl = document.getElementById('webcam-feed');
     if (!videoEl) return;
     
@@ -346,6 +358,13 @@ export default function App() {
   };
 
   const handleImageChange = (e) => {
+    if (!currentUser) {
+      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
+      setShowAuthModal(true);
+      e.target.value = '';
+      return;
+    }
+
     const selected = e.target.files[0];
     if (selected) {
       setFile(selected);
@@ -357,6 +376,13 @@ export default function App() {
 
   const handleAnalyze = async (e) => {
     e.preventDefault();
+
+    if (!currentUser) {
+      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
+      setShowAuthModal(true);
+      return;
+    }
+
     if (!file) {
       const errs = {
         en: "Please load or capture a dermoscopic scan before initiating analysis.",

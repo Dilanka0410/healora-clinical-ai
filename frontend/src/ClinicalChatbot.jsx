@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageCircle, X, Send, User, Bot, AlertTriangle } from 'lucide-react';
+import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw } from 'lucide-react';
 
 const QA_RULES = [
   {
@@ -19,7 +19,7 @@ const QA_RULES = [
     response: "If you notice a spot that is changing, bleeding, or looks different from others, you should schedule an appointment with a doctor immediately. Disclaimer: Consult a certified dermatologist."
   },
   {
-    keywords: ["brown skin", "dark skin"],
+    keywords: ["brown skin", "dark skin", "melanin"],
     response: "While individuals with darker skin tones have more melanin, which offers some natural protection, skin cancer can still occur (often in less sun-exposed areas like palms or soles). Sunscreen is still recommended! Disclaimer: Consult a certified dermatologist."
   },
   {
@@ -29,6 +29,14 @@ const QA_RULES = [
   {
     keywords: ["abcde", "abcde rule"],
     response: "The ABCDE rule helps identify potential melanomas: Asymmetry, Border irregularity, Color variations, Diameter over 6mm, and Evolving shape or size over time. Disclaimer: Consult a certified dermatologist."
+  },
+  {
+    keywords: ["ok", "thank", "got it", "understood", "thanks"],
+    response: "You're welcome! Feel free to ask about any symptoms, sun protection, or upload a lesion image to begin triaging."
+  },
+  {
+    keywords: ["hi", "hello", "hey", "greetings"],
+    response: "Hello! I am Healora's clinical triage assistant. How can I help you navigate your skin health today?"
   }
 ];
 
@@ -76,10 +84,21 @@ export default function ClinicalChatbot() {
     }, 600);
   };
 
+  const clearChat = () => {
+    setMessages([
+      { type: 'bot', text: 'Hello! I am the Healora AI Health Assistant. How can I help you understand your skin health today?' }
+    ]);
+  };
+
   const quickPrompts = [
     'Explain my diagnosis',
     'What is the ABCDE rule?',
     'Sun protection tips for brown skin'
+  ];
+
+  const suggestedChips = [
+    'Check Melanin Risk',
+    'When to see a doctor?'
   ];
 
   return (
@@ -107,9 +126,14 @@ export default function ClinicalChatbot() {
               <p className="text-[10px] text-blue-100">Clinical Demo Agent</p>
             </div>
           </div>
-          <button onClick={() => setIsOpen(false)} className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer">
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button onClick={clearChat} title="Reset Chat" className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer">
+              <RefreshCw className="w-4 h-4" />
+            </button>
+            <button onClick={() => setIsOpen(false)} className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Messages Area */}
@@ -147,6 +171,21 @@ export default function ClinicalChatbot() {
           <AlertTriangle className="w-3 h-3 text-rose-600" />
           <span className="text-[9px] text-rose-700 font-semibold uppercase tracking-wider">Consult a certified dermatologist.</span>
         </div>
+
+        {/* Suggested Chips */}
+        {messages.length > 1 && (
+          <div className="px-3 pt-2 pb-1 bg-white flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {suggestedChips.map((chip, i) => (
+              <button
+                key={i}
+                onClick={() => handleSend(chip)}
+                className="whitespace-nowrap text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 px-2.5 py-1 rounded-full transition cursor-pointer"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Input Area */}
         <form 

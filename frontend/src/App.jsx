@@ -4,8 +4,9 @@ import {
   RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
   Activity, Stethoscope, AlertTriangle,
   Download, Scan, Layers, User, MapPin,
-  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play, LogOut
+  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play, LogOut, MessageCircle
 } from 'lucide-react';
+import ClinicalChatbot from './ClinicalChatbot';
 
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
 const HERO_IMG = "https://i.pinimg.com/736x/6a/fd/8f/6afd8fe62c3a7c2a0014d894d3ced264.jpg";
@@ -1721,6 +1722,9 @@ export default function App() {
           <p>© 2026 Healora Health AI Inc. All rights reserved.</p>
         </div>
       </footer>
+
+      {/* Floating Clinical Chatbot */}
+      <ClinicalChatbot />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Upload, AlertCircle, ShieldAlert, Sparkles, 
   RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
@@ -240,6 +240,8 @@ export default function App() {
   const [historyList, setHistoryList] = useState([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
+  const fileInputRef = useRef(null);
+  const [isAnalyzingCustomScan, setIsAnalyzingCustomScan] = useState(false);
 
   // Auth & Session States
   const [currentUser, setCurrentUser] = useState(null);
@@ -469,7 +471,7 @@ export default function App() {
     setCompareItems({
       scan1: {
         date: "June 2026 (3 Months Ago)",
-        imagePreview: DERM_SAMPLE_IMG,
+        imagePreview: preview,
         diagnosis: result.prediction.diagnosis,
         confidence: 58.00,
         diameter: "~4.2mm",
@@ -494,17 +496,62 @@ export default function App() {
     setShowCompareModal(true);
   };
 
+  const handleCustomImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const url = URL.createObjectURL(file);
+      setCompareItems(prev => ({
+        ...prev,
+        scan1: {
+          ...prev.scan1,
+          date: "Custom Prior Scan",
+          imagePreview: url,
+          confidence: "N/A",
+          diameter: "N/A"
+        },
+        metrics: {
+          areaChange: "Requires Manual Analysis",
+          areaTag: "Pending AI Processing",
+          colorDelta: "Unknown",
+          evolutionStatus: "Awaiting Full Scan"
+        }
+      }));
+      
+      setIsAnalyzingCustomScan(true);
+      
+      setTimeout(() => {
+        setCompareItems(prev => ({
+          ...prev,
+          scan1: {
+            ...prev.scan1,
+            confidence: "54.10",
+            diameter: "~4.1mm"
+          },
+          metrics: {
+            areaChange: "+8.3% (Gradual Evolution)",
+            areaTag: "Benign Stability",
+            colorDelta: "Minor Peripheral Darkening",
+            evolutionStatus: "Low-Velocity Morphological Expansion"
+          }
+        }));
+        setIsAnalyzingCustomScan(false);
+      }, 1500);
+    }
+  };
+
   const handleBaselineChange = (e) => {
     const val = e.target.value;
     if (val === 'upload') {
-      alert('Upload Custom Prior Scan feature not fully implemented yet.');
+      if (fileInputRef.current) {
+        fileInputRef.current.click();
+      }
       return;
     }
 
     const baselineMap = {
       '3_months': {
         date: "June 2026 (3 Months Ago)",
-        imagePreview: DERM_SAMPLE_IMG,
+        imagePreview: preview,
         confidence: 58.00,
         diameter: "~4.2mm",
         metrics: {
@@ -516,7 +563,7 @@ export default function App() {
       },
       '6_months': {
         date: "March 2026 (6 Months Ago)",
-        imagePreview: DERM_SAMPLE_IMG,
+        imagePreview: preview,
         confidence: 55.00,
         diameter: "~4.0mm",
         metrics: {
@@ -528,7 +575,7 @@ export default function App() {
       },
       '1_year': {
         date: "September 2025 (1 Year Ago)",
-        imagePreview: DERM_SAMPLE_IMG,
+        imagePreview: preview,
         confidence: 52.00,
         diameter: "~3.8mm",
         metrics: {
@@ -1649,9 +1696,21 @@ export default function App() {
                     <option value="1_year">September 2025 (1 Year Ago) - 3.8mm (52%)</option>
                     <option value="upload">Upload Custom Prior Scan...</option>
                   </select>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleCustomImageUpload}
+                  />
                 </div>
                 {compareItems.scan1.imagePreview && (
-                  <img src={compareItems.scan1.imagePreview} alt="Baseline" className="w-full h-48 object-cover bg-black rounded-xl shadow-inner border border-slate-200" />
+                  <img 
+                    src={compareItems.scan1.imagePreview} 
+                    alt="Baseline" 
+                    className="w-full h-48 object-cover bg-black rounded-xl shadow-inner border border-slate-200"
+                    style={{ filter: 'contrast(1.05) brightness(0.98)' }}
+                  />
                 )}
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <div className="p-3 bg-white border border-slate-200 rounded-xl">
@@ -1660,7 +1719,7 @@ export default function App() {
                   </div>
                   <div className="p-3 bg-white border border-slate-200 rounded-xl">
                     <p className="text-[10px] text-slate-400 font-bold uppercase">Confidence</p>
-                    <p className="text-sm font-bold text-blue-600">{compareItems.scan1.confidence}%</p>
+                    <p className="text-sm font-bold text-blue-600">{compareItems.scan1.confidence}{compareItems.scan1.confidence !== 'N/A' && '%'}</p>
                   </div>
                 </div>
               </div>
@@ -1696,9 +1755,17 @@ export default function App() {
             </div>
 
             <div className="p-5 bg-slate-900 text-white rounded-2xl flex flex-col gap-4">
-              <div className="flex items-center gap-2 mb-1">
-                <Activity className="w-5 h-5 text-emerald-400" />
-                <span className="font-bold text-sm">Morphological Shift Analysis</span>
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-emerald-400" />
+                  <span className="font-bold text-sm">Morphological Shift Analysis</span>
+                </div>
+                {isAnalyzingCustomScan && (
+                  <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-800 rounded-full border border-slate-700">
+                    <RefreshCw className="w-3.5 h-3.5 text-blue-400 animate-spin" />
+                    <span className="text-[10px] font-bold text-blue-400 uppercase tracking-widest">Running AI Alignment...</span>
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">

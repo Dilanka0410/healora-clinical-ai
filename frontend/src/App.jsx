@@ -395,6 +395,7 @@ export default function App() {
           age: age,
           sex: sex,
           loc: loc,
+          userEmail: currentUser ? currentUser.email : 'guest',
           diagnosis: data.prediction.diagnosis,
           code: data.prediction.code,
           confidence: data.prediction.confidence,
@@ -664,15 +665,16 @@ export default function App() {
             </div>
 
             {/* User Session UI */}
-            {currentUser ? (
-              <div className="flex items-center gap-4 border-l border-white/20 pl-4">
-                <button
-                  onClick={() => setShowHistoryDrawer(true)}
-                  className="flex items-center gap-1.5 text-blue-100 hover:text-white transition cursor-pointer text-xs font-semibold"
-                >
-                  <History className="w-4 h-4" />
-                  <span className="hidden sm:inline">Scan Archive</span>
-                </button>
+            <div className="flex items-center gap-4 border-l border-white/20 pl-4">
+              <button
+                onClick={() => setShowHistoryDrawer(true)}
+                className="flex items-center gap-1.5 text-blue-100 hover:text-white transition cursor-pointer text-xs font-semibold"
+              >
+                <History className="w-4 h-4" />
+                <span className="hidden sm:inline">Scan Archive</span>
+              </button>
+              
+              {currentUser ? (
                 <div className="flex items-center gap-2 group relative cursor-pointer" onClick={logout}>
                   <div className="w-8 h-8 rounded-full bg-blue-100 border border-white flex items-center justify-center overflow-hidden">
                     <User className="w-4 h-4 text-blue-800" />
@@ -689,23 +691,23 @@ export default function App() {
                     Click to Logout
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 border-l border-white/20 pl-4">
-                <button
-                  onClick={() => setShowAuthModal(true)}
-                  className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                >
-                  Login
-                </button>
-                <a 
-                  href="#diagnostics"
-                  className="px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-                >
-                  {t.navCta} <ArrowRight className="w-3.5 h-3.5 text-blue-800" />
-                </a>
-              </div>
-            )}
+              ) : (
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => setShowAuthModal(true)}
+                    className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                  >
+                    Login
+                  </button>
+                  <a 
+                    href="#diagnostics"
+                    className="px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {t.navCta} <ArrowRight className="w-3.5 h-3.5 text-blue-800" />
+                  </a>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -1542,73 +1544,92 @@ export default function App() {
       )}
 
       {/* History Drawer */}
-      {showHistoryDrawer && (
-        <div className="fixed inset-0 z-[90] flex justify-end">
-          <div 
-            className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm cursor-pointer transition-opacity" 
-            onClick={() => setShowHistoryDrawer(false)}
-          />
-          <div className="relative w-full max-w-xl h-full bg-slate-50 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300">
-            <div className="flex items-center justify-between p-6 bg-white border-b border-slate-200">
-              <div className="space-y-1">
-                <h3 className="text-xl font-black text-slate-900 flex items-center gap-2">
-                  <History className="w-5 h-5 text-blue-600" /> Triage Registry
-                </h3>
-                <p className="text-xs text-slate-500">Scan Archive & Longitudinal Monitoring</p>
+      {showHistoryDrawer && (() => {
+        const isClinician = currentUser?.role?.includes('Dermatologist');
+        const displayHistory = !currentUser ? [] : (isClinician ? historyList : historyList.filter(s => s.userEmail === currentUser.email));
+        
+        return (
+          <div className="fixed inset-0 z-[90] flex justify-end">
+            <div 
+              className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm cursor-pointer transition-opacity" 
+              onClick={() => setShowHistoryDrawer(false)}
+            />
+            <div className="relative w-full max-w-xl h-full bg-slate-50 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300">
+              <div className="flex items-center justify-between p-6 bg-white border-b border-slate-200">
+                <div className="space-y-1">
+                  <h3 className="text-xl font-black text-slate-900 flex items-center gap-2">
+                    <History className="w-5 h-5 text-blue-600" /> {isClinician ? 'Clinical Triage Registry' : 'My Scan History'}
+                  </h3>
+                  <p className="text-xs text-slate-500">{isClinician ? 'Scan Archive & Longitudinal Monitoring' : 'Your Personal Scan Records'}</p>
+                </div>
+                <button 
+                  onClick={() => setShowHistoryDrawer(false)}
+                  className="text-slate-400 hover:text-slate-600 p-2 rounded-xl hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button 
-                onClick={() => setShowHistoryDrawer(false)}
-                className="text-slate-400 hover:text-slate-600 p-2 rounded-xl hover:bg-slate-100 transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            
-            <div className="flex-1 overflow-y-auto p-6 space-y-4">
-              {historyList.length > 0 ? (
-                <>
-                  <div className="flex justify-end mb-4">
-                    <button 
-                      onClick={clearHistory}
-                      className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 transition cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Clear Registry
-                    </button>
+              
+              <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                {!currentUser ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-70 pt-20">
+                    <User className="w-12 h-12 text-slate-300" />
+                    <p className="text-sm font-semibold text-slate-500">Sign in to view your scan history</p>
                   </div>
-                  {historyList.map((entry, idx) => (
-                    <div key={idx} className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-3">
-                      <div className="flex gap-4">
-                        {entry.imagePreview && (
-                          <img src={entry.imagePreview} alt="Scan Thumbnail" className="w-16 h-16 rounded-xl object-cover border border-slate-200 flex-shrink-0" />
-                        )}
-                        <div className="flex-1 flex justify-between items-start">
-                          <div>
-                            <span className="font-mono text-xs font-bold text-slate-500">{entry.id}</span>
-                            <h4 className="font-bold text-slate-900 mt-0.5">{getLocalizedDisease(entry.code, entry.diagnosis)}</h4>
+                ) : displayHistory.length > 0 ? (
+                  <>
+                    <div className="flex justify-end mb-4">
+                      <button 
+                        onClick={clearHistory}
+                        className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Clear Registry
+                      </button>
+                    </div>
+                    {displayHistory.map((entry, idx) => (
+                      <div key={idx} className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-3">
+                        <div className="flex gap-4">
+                          {entry.imagePreview ? (
+                            <img 
+                              src={entry.imagePreview} 
+                              alt="Scan Thumbnail" 
+                              onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/150x150/f8fafc/94a3b8?text=No+Image'; }}
+                              className="w-16 h-16 rounded-xl object-cover border border-slate-200 flex-shrink-0" 
+                            />
+                          ) : (
+                            <div className="w-16 h-16 rounded-xl bg-slate-100 border border-slate-200 flex-shrink-0 flex items-center justify-center">
+                              <History className="w-6 h-6 text-slate-300" />
+                            </div>
+                          )}
+                          <div className="flex-1 flex justify-between items-start">
+                            <div>
+                              <span className="font-mono text-xs font-bold text-slate-500">{entry.id}</span>
+                              <h4 className="font-bold text-slate-900 mt-0.5">{getLocalizedDisease(entry.code, entry.diagnosis)}</h4>
+                            </div>
+                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${getRiskMeta(entry.risk).badge}`}>
+                              {getRiskMeta(entry.risk).label[lang]}
+                            </span>
                           </div>
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${getRiskMeta(entry.risk).badge}`}>
-                            {getRiskMeta(entry.risk).label[lang]}
-                          </span>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-slate-500 border-t border-slate-100 pt-3">
+                          <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {entry.date}</span>
+                          <span className="flex items-center gap-1"><User className="w-3.5 h-3.5" /> {entry.age} yrs • {entry.sex}</span>
+                          <span className="flex items-center gap-1"><Activity className="w-3.5 h-3.5 text-blue-600" /> {entry.confidence}%</span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-4 text-xs text-slate-500 border-t border-slate-100 pt-3">
-                        <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {entry.date}</span>
-                        <span className="flex items-center gap-1"><User className="w-3.5 h-3.5" /> {entry.age} yrs • {entry.sex}</span>
-                        <span className="flex items-center gap-1"><Activity className="w-3.5 h-3.5 text-blue-600" /> {entry.confidence}%</span>
-                      </div>
-                    </div>
-                  ))}
-                </>
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-70">
-                  <History className="w-12 h-12 text-slate-300" />
-                  <p className="text-sm font-semibold text-slate-500">No prior patient scans found.</p>
-                </div>
-              )}
+                    ))}
+                  </>
+                ) : (
+                  <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-70 pt-20">
+                    <History className="w-12 h-12 text-slate-300" />
+                    <p className="text-sm font-semibold text-slate-500">No prior patient scans found.</p>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {/* Footer */}
       <footer className="no-print border-t border-slate-200 py-10 px-6 text-xs text-slate-500 bg-white">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">

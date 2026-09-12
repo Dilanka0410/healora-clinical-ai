@@ -4,7 +4,7 @@ import {
   RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
   Activity, Stethoscope, AlertTriangle,
   Download, Scan, Layers, User, MapPin,
-  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play
+  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play, LogOut
 } from 'lucide-react';
 
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
@@ -244,6 +244,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   useEffect(() => {
     const session = localStorage.getItem('healora_session');
@@ -675,21 +676,53 @@ export default function App() {
               </button>
               
               {currentUser ? (
-                <div className="flex items-center gap-2 group relative cursor-pointer" onClick={logout}>
-                  <div className="w-8 h-8 rounded-full bg-blue-100 border border-white flex items-center justify-center overflow-hidden">
-                    <User className="w-4 h-4 text-blue-800" />
+                <div className="relative">
+                  <div 
+                    className="flex items-center gap-2 group cursor-pointer" 
+                    onClick={() => setShowProfileMenu(!showProfileMenu)}
+                  >
+                    <div className="w-8 h-8 rounded-full bg-blue-100 border border-white flex items-center justify-center overflow-hidden">
+                      <User className="w-4 h-4 text-blue-800" />
+                    </div>
+                    <div className="hidden sm:flex flex-col text-left">
+                      <span className="text-[11px] font-bold text-white leading-tight flex items-center gap-1">
+                        {currentUser.name}
+                        {currentUser.role.includes('Dermatologist') && <ShieldCheck className="w-3 h-3 text-emerald-400" />}
+                      </span>
+                      <span className="text-[9px] text-blue-200 uppercase tracking-wide">{currentUser.role}</span>
+                    </div>
                   </div>
-                  <div className="hidden sm:flex flex-col text-left">
-                    <span className="text-[11px] font-bold text-white leading-tight flex items-center gap-1">
-                      {currentUser.name}
-                      {currentUser.role.includes('Dermatologist') && <ShieldCheck className="w-3 h-3 text-emerald-400" />}
-                    </span>
-                    <span className="text-[9px] text-blue-200 uppercase tracking-wide">{currentUser.role}</span>
-                  </div>
-                  {/* Logout Tooltip */}
-                  <div className="absolute top-full mt-2 right-0 bg-white text-slate-800 text-xs px-3 py-1.5 rounded shadow-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50">
-                    Click to Logout
-                  </div>
+
+                  {/* Profile Dropdown Menu */}
+                  {showProfileMenu && (
+                    <>
+                      <div 
+                        className="fixed inset-0 z-40" 
+                        onClick={() => setShowProfileMenu(false)} 
+                      />
+                      <div className="absolute top-full mt-3 right-0 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden animate-in slide-in-from-top-2 duration-200">
+                        <div className="p-4 bg-slate-50 border-b border-slate-100">
+                          <p className="text-sm font-bold text-slate-900">{currentUser.name}</p>
+                          <p className="text-xs text-slate-500 font-medium">{currentUser.email}</p>
+                          <div className="mt-2 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700">
+                            {currentUser.role}
+                          </div>
+                        </div>
+                        <div className="p-2">
+                          <button
+                            onClick={() => {
+                              logout();
+                              setShowProfileMenu(false);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer"
+                          >
+                            <LogOut className="w-4 h-4" />
+                            Sign Out
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-center gap-3">

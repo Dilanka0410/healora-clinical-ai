@@ -47,6 +47,28 @@ except Exception as e:
     model = None
     print(f"⚠️ Model load error: {e}")
 
+def is_natural_dermoscopy_texture(img):
+    """
+    Blocks flat digital graphics, solid backgrounds, and digital text cards.
+    """
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    
+    # 1. Reject if standard deviation of pixel values is too low (flat artificial image)
+    std_dev = np.std(gray)
+    if std_dev < 18.0:
+        return False
+
+    # 2. Check edge complexity: digital graphics have very few organic micro-edges
+    edges = cv2.Canny(gray, 50, 150)
+    edge_density = np.count_nonzero(edges) / (gray.shape[0] * gray.shape[1])
+    
+    # Real lesions with hair, pores, and pigment networks have distinct texture density
+    # Pure flat quotes typically have either negligible edges or solely sharp line edges
+    if edge_density < 0.008 or edge_density > 0.35:
+        return False
+        
+    return True
+
 def is_valid_skin_image(image_bytes_or_path, min_skin_ratio=0.15):
     if isinstance(image_bytes_or_path, str):
         img = cv2.imread(image_bytes_or_path)
@@ -55,6 +77,9 @@ def is_valid_skin_image(image_bytes_or_path, min_skin_ratio=0.15):
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
     if img is None:
+        return False
+
+    if not is_natural_dermoscopy_texture(img):
         return False
 
     # Ignore bottom 10% (often captions/watermarks)

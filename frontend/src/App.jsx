@@ -243,6 +243,7 @@ export default function App() {
   const fileInputRef = useRef(null);
   const [isAnalyzingCustomScan, setIsAnalyzingCustomScan] = useState(false);
 
+
   // Auth & Session States
   const [currentUser, setCurrentUser] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -1786,21 +1787,12 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex gap-3">
+            <div className="flex justify-center mt-2">
               <button
                 onClick={() => setShowCompareModal(false)}
-                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition cursor-pointer"
+                className="px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition cursor-pointer"
               >
                 Close Comparison
-              </button>
-              <button
-                onClick={() => {
-                  alert('Comparative Evolution Report generation initiated.');
-                  setShowCompareModal(false);
-                }}
-                className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition cursor-pointer flex justify-center items-center gap-2 shadow-md shadow-blue-900/10"
-              >
-                <Download className="w-4 h-4" /> Download Comparative Evolution Report
               </button>
             </div>
           </div>

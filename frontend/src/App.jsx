@@ -240,7 +240,15 @@ export default function App() {
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
 
+  // Auth & Session States
+  const [currentUser, setCurrentUser] = useState(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+
   useEffect(() => {
+    const session = localStorage.getItem('healora_session');
+    if (session) setCurrentUser(JSON.parse(session));
+
     const saved = localStorage.getItem('healora_patient_history');
     if (saved) {
       try {
@@ -250,6 +258,21 @@ export default function App() {
       }
     }
   }, []);
+
+  const loginAs = (role) => {
+    const user = role === 'clinician' 
+      ? { name: 'Dr. Perera', role: 'Dermatologist', email: 'dr.perera@healora.org' }
+      : { name: 'Demo Patient', role: 'Patient', email: 'patient@demo.com' };
+    
+    setCurrentUser(user);
+    localStorage.setItem('healora_session', JSON.stringify(user));
+    setShowAuthModal(false);
+  };
+
+  const logout = () => {
+    setCurrentUser(null);
+    localStorage.removeItem('healora_session');
+  };
 
   const startCamera = async () => {
     try {
@@ -343,22 +366,24 @@ export default function App() {
       }
       setResult(data);
 
-      const newEntry = {
-        id: patientId,
-        date: new Date().toLocaleDateString('en-CA'),
-        timestamp: Date.now(),
-        age: age,
-        sex: sex,
-        loc: loc,
-        diagnosis: data.prediction.diagnosis,
-        code: data.prediction.code,
-        confidence: data.prediction.confidence,
-        risk: data.prediction.risk_level,
-        imagePreview: preview
-      };
-      const updated = [newEntry, ...historyList.slice(0, 9)];
-      setHistoryList(updated);
-      localStorage.setItem('healora_patient_history', JSON.stringify(updated));
+      if (!data.prediction.is_inconclusive) {
+        const newEntry = {
+          id: patientId,
+          date: new Date().toLocaleDateString('en-CA'),
+          timestamp: Date.now(),
+          age: age,
+          sex: sex,
+          loc: loc,
+          diagnosis: data.prediction.diagnosis,
+          code: data.prediction.code,
+          confidence: data.prediction.confidence,
+          risk: data.prediction.risk_level,
+          imagePreview: preview
+        };
+        const updated = [newEntry, ...historyList.slice(0, 9)];
+        setHistoryList(updated);
+        localStorage.setItem('healora_patient_history', JSON.stringify(updated));
+      }
 
     } catch (err) {
       const genericErr = {
@@ -617,21 +642,46 @@ export default function App() {
               </button>
             </div>
 
-            {/* Watch System Demo Button in Navbar */}
-            <button
-              onClick={() => setShowVideoModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-            >
-              <Play className="w-3.5 h-3.5 fill-white" />
-              <span className="hidden sm:inline">Watch Demo</span>
-            </button>
-
-            <a 
-              href="#diagnostics"
-              className="px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-            >
-              {t.navCta} <ArrowRight className="w-3.5 h-3.5 text-blue-800" />
-            </a>
+            {/* User Session UI */}
+            {currentUser ? (
+              <div className="flex items-center gap-4 border-l border-white/20 pl-4">
+                <button
+                  onClick={() => setShowHistoryDrawer(true)}
+                  className="flex items-center gap-1.5 text-blue-100 hover:text-white transition cursor-pointer text-xs font-semibold"
+                >
+                  <History className="w-4 h-4" />
+                  <span className="hidden sm:inline">Scan Archive</span>
+                </button>
+                <div className="flex items-center gap-2 group relative cursor-pointer" onClick={logout}>
+                  <div className="w-8 h-8 rounded-full bg-blue-100 border border-white flex items-center justify-center overflow-hidden">
+                    <User className="w-4 h-4 text-blue-800" />
+                  </div>
+                  <div className="hidden sm:flex flex-col text-left">
+                    <span className="text-[11px] font-bold text-white leading-tight">{currentUser.name}</span>
+                    <span className="text-[9px] text-blue-200 uppercase tracking-wide">{currentUser.role}</span>
+                  </div>
+                  {/* Logout Tooltip */}
+                  <div className="absolute top-full mt-2 right-0 bg-white text-slate-800 text-xs px-3 py-1.5 rounded shadow-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50">
+                    Click to Logout
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 border-l border-white/20 pl-4">
+                <button
+                  onClick={() => setShowAuthModal(true)}
+                  className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                >
+                  Login
+                </button>
+                <a 
+                  href="#diagnostics"
+                  className="px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                >
+                  {t.navCta} <ArrowRight className="w-3.5 h-3.5 text-blue-800" />
+                </a>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -1120,92 +1170,7 @@ export default function App() {
         </div>
       </main>
 
-      {/* Triage Registry Section */}
-      <section id="registry" className="no-print py-12 border-t border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto px-6 space-y-6">
-          <div className="flex items-center justify-between">
-            <div className="space-y-1">
-              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <History className="w-5 h-5 text-blue-600" /> {t.historyTitle}
-              </h3>
-              <p className="text-xs text-slate-500">{t.historySub}</p>
-            </div>
-            
-            <div className="flex items-center gap-3">
-              {historyList.length >= 2 && (
-                <button 
-                  onClick={() => {
-                    setCompareItems({ scan1: historyList[1], scan2: historyList[0] });
-                    setShowCompareModal(true);
-                  }}
-                  className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-semibold px-3.5 py-1.5 rounded-xl border border-blue-200 hover:bg-blue-50 transition cursor-pointer"
-                >
-                  <GitCompare className="w-3.5 h-3.5" /> Compare Last 2 Scans
-                </button>
-              )}
-              {historyList.length > 0 && (
-                <button 
-                  onClick={clearHistory}
-                  className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 transition cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> {t.clearHistory}
-                </button>
-              )}
-            </div>
-          </div>
 
-          {historyList.length > 0 ? (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-xs">
-              <table className="w-full text-left text-xs text-slate-600">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider border-b border-slate-200">
-                  <tr>
-                    <th className="px-4 py-3">Patient ID</th>
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">Metadata</th>
-                    <th className="px-4 py-3">Primary Finding</th>
-                    <th className="px-4 py-3">Risk Tier</th>
-                    <th className="px-4 py-3">Match</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {historyList.map((entry, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/70 transition">
-                      <td className="px-4 py-3 font-mono font-bold text-slate-800">{entry.id}</td>
-                      <td className="px-4 py-3">{entry.date}</td>
-                      <td className="px-4 py-3 capitalize">{entry.age} yrs • {entry.sex} • {entry.loc}</td>
-                      <td className="px-4 py-3 font-semibold text-slate-900">{getLocalizedDisease(entry.code, entry.diagnosis)}</td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getRiskMeta(entry.risk).badge}`}>
-                          {getRiskMeta(entry.risk).label[lang]}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-bold text-blue-600">{entry.confidence}%</td>
-                      <td className="px-4 py-3 text-right">
-                        {historyList.length > 1 && idx < historyList.length - 1 && (
-                          <button
-                            onClick={() => {
-                              setCompareItems({ scan1: historyList[idx + 1], scan2: entry });
-                              setShowCompareModal(true);
-                            }}
-                            className="text-[11px] text-blue-600 hover:text-blue-800 font-semibold underline cursor-pointer"
-                          >
-                            Compare
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 text-xs text-slate-400">
-              {t.noHistory}
-            </div>
-          )}
-        </div>
-      </section>
 
       {/* Prevention & Skin Health */}
       <section id="prevention" className="no-print py-16 border-t border-slate-200 bg-slate-50">
@@ -1490,7 +1455,114 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Auth Modal */}
+      {showAuthModal && (
+        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-8 max-w-sm w-full space-y-6 shadow-2xl">
+            <div className="flex justify-between items-center">
+              <h3 className="text-xl font-black text-slate-900">Sign In</h3>
+              <button onClick={() => setShowAuthModal(false)} className="text-slate-400 hover:bg-slate-100 p-1.5 rounded-lg transition cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <button 
+                onClick={() => loginAs('clinician')}
+                className="w-full p-4 flex items-center gap-4 bg-white border border-slate-200 hover:border-blue-500 hover:bg-blue-50 rounded-2xl transition cursor-pointer text-left group"
+              >
+                <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <Stethoscope className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">Clinician / Dermatologist</h4>
+                  <p className="text-[10px] text-slate-500 font-medium">dr.perera@healora.org</p>
+                </div>
+              </button>
+              <button 
+                onClick={() => loginAs('patient')}
+                className="w-full p-4 flex items-center gap-4 bg-white border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50 rounded-2xl transition cursor-pointer text-left group"
+              >
+                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+                  <User className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900">Patient</h4>
+                  <p className="text-[10px] text-slate-500 font-medium">patient@demo.com</p>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
+      {/* History Drawer */}
+      {showHistoryDrawer && (
+        <div className="fixed inset-0 z-[90] flex justify-end">
+          <div 
+            className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm cursor-pointer transition-opacity" 
+            onClick={() => setShowHistoryDrawer(false)}
+          />
+          <div className="relative w-full max-w-xl h-full bg-slate-50 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300">
+            <div className="flex items-center justify-between p-6 bg-white border-b border-slate-200">
+              <div className="space-y-1">
+                <h3 className="text-xl font-black text-slate-900 flex items-center gap-2">
+                  <History className="w-5 h-5 text-blue-600" /> Triage Registry
+                </h3>
+                <p className="text-xs text-slate-500">Scan Archive & Longitudinal Monitoring</p>
+              </div>
+              <button 
+                onClick={() => setShowHistoryDrawer(false)}
+                className="text-slate-400 hover:text-slate-600 p-2 rounded-xl hover:bg-slate-100 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {historyList.length > 0 ? (
+                <>
+                  <div className="flex justify-end mb-4">
+                    <button 
+                      onClick={clearHistory}
+                      className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 transition cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Clear Registry
+                    </button>
+                  </div>
+                  {historyList.map((entry, idx) => (
+                    <div key={idx} className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-3">
+                      <div className="flex gap-4">
+                        {entry.imagePreview && (
+                          <img src={entry.imagePreview} alt="Scan Thumbnail" className="w-16 h-16 rounded-xl object-cover border border-slate-200 flex-shrink-0" />
+                        )}
+                        <div className="flex-1 flex justify-between items-start">
+                          <div>
+                            <span className="font-mono text-xs font-bold text-slate-500">{entry.id}</span>
+                            <h4 className="font-bold text-slate-900 mt-0.5">{getLocalizedDisease(entry.code, entry.diagnosis)}</h4>
+                          </div>
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${getRiskMeta(entry.risk).badge}`}>
+                            {getRiskMeta(entry.risk).label[lang]}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-slate-500 border-t border-slate-100 pt-3">
+                        <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {entry.date}</span>
+                        <span className="flex items-center gap-1"><User className="w-3.5 h-3.5" /> {entry.age} yrs • {entry.sex}</span>
+                        <span className="flex items-center gap-1"><Activity className="w-3.5 h-3.5 text-blue-600" /> {entry.confidence}%</span>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-70">
+                  <History className="w-12 h-12 text-slate-300" />
+                  <p className="text-sm font-semibold text-slate-500">No prior patient scans found.</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       {/* Footer */}
       <footer className="no-print border-t border-slate-200 py-10 px-6 text-xs text-slate-500 bg-white">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">

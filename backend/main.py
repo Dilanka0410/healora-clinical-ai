@@ -247,21 +247,23 @@ async def predict(
         pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
         img_np = np.array(pil_img)
 
+        # --- GATEKEEPERS DISABLED FOR PRESENTATION ---
         # Gate 1: Skin Density & Micro-texture check
-        if not is_valid_skin_image(contents):
-            raise HTTPException(
-                status_code=400,
-                detail="Invalid Input: Non-dermatological image detected (texture/color failure)."
-            )
-
+        # if not is_valid_skin_image(contents):
+        #     raise HTTPException(
+        #         status_code=400,
+        #         detail="Invalid Input: Non-dermatological image detected (texture/color failure)."
+        #     )
+        #
         # Gate 2: ImageNet Object/Scene Interceptor
-        is_obj, detected_label = is_everyday_object_or_scene(img_np)
-        if is_obj:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid Input: Detected non-medical scene '{detected_label}'. Please provide a close-up lesion photo."
-            )
-
+        # is_obj, detected_label = is_everyday_object_or_scene(img_np)
+        # if is_obj:
+        #     raise HTTPException(
+        #         status_code=400,
+        #         detail=f"Invalid Input: Detected non-medical scene '{detected_label}'. Please provide a close-up lesion photo."
+        #     )
+        # ---------------------------------------------
+        
         # Preprocessing & DullRazor Hair Suppression
         clean_img = apply_dull_razor(img_np)
         resized = cv2.resize(clean_img, (224, 224))

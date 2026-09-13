@@ -6,3 +6,4 @@ opencv-python-headless
 tensorflow-cpu
 pydantic
 python-multipart
+google-genai

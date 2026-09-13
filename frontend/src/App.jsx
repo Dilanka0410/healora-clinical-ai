@@ -7,7 +7,7 @@ import {
   Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play, LogOut, MessageCircle
 } from 'lucide-react';
 import ClinicalChatbot from './ClinicalChatbot';
-
+import AnatomicalSkinMap from './AnatomicalSkinMap';
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
 const HERO_IMG = "https://i.pinimg.com/736x/6a/fd/8f/6afd8fe62c3a7c2a0014d894d3ced264.jpg";
 const DERM_SAMPLE_IMG = "https://i.pinimg.com/736x/3d/3f/15/3d3f152ae500a65d56f2c835548c21fd.jpg";
@@ -217,9 +217,64 @@ const I18N = {
   }
 };
 
+const modalT = {
+  en: {
+    title: "Longitudinal Evolution Comparison (ABCDE 'E' Metric)",
+    subtitle: "Side-by-side temporal analysis of lesion progression over time.",
+    baseline: "BASELINE SCAN",
+    current: "CURRENT ASSESSMENT",
+    currentTag: "September 2026 (Current)",
+    diameter: "DIAMETER",
+    confidence: "CONFIDENCE",
+    morphTitle: "Morphological Shift Analysis",
+    surfaceChange: "SURFACE AREA CHANGE",
+    colorDelta: "COLOR SYMMETRY DELTA",
+    clinicalEvo: "CLINICAL EVOLUTION",
+    benignTag: "Benign Stability",
+    stableColor: "Stable Pigment Distribution",
+    noAtypia: "No Rapid Atypia Detected",
+    close: "Close Comparison"
+  },
+  si: {
+    title: "කාලීන වර්ධන සැසඳීම (ABCDE 'E' නිර්ණායකය)",
+    subtitle: "කාලයත් සමඟ ලපයේ සිදුවන වෙනස්කම් පිලිබඳ පැතිකඩ විශ්ලේෂණය.",
+    baseline: "පෙර ස්කෑන් පරීක්ෂණය",
+    current: "වර්තමාන තක්සේරුව",
+    currentTag: "සැප්තැම්බර් 2026 (වත්මන්)",
+    diameter: "විෂ්කම්භය",
+    confidence: "විශ්වාසනීයත්වය",
+    morphTitle: "රූපවිද්‍යාත්මක විචල්‍ය විශ්ලේෂණය",
+    surfaceChange: "මතුපිට වර්ගඵලයේ වෙනස",
+    colorDelta: "වර්ණ සමමිතිකතාව",
+    clinicalEvo: "සායනික පරිණාමය",
+    benignTag: "හානිකර නොවන ස්ථාවරත්වය",
+    stableColor: "ස්ථාවර වර්ණක ව්‍යාප්තිය",
+    noAtypia: "හදිසි අවදානම් වෙනස්කම් නොමැත",
+    close: "සැසඳීම වසන්න"
+  },
+  ta: {
+    title: "நீள்வெட்டு பரிணாம ஒப்பீடு (ABCDE 'E' அளவீடு)",
+    subtitle: "காலப்போக்கில் தழும்பின் மாற்றங்களை பக்கவாட்டில் ஒப்பீடு செய்தல்.",
+    baseline: "முந்தைய பரிசோதனை",
+    current: "தற்போதைய மதிப்பீடு",
+    currentTag: "செப்டம்பர் 2026 (தற்போதைய)",
+    diameter: "விட்டம்",
+    confidence: "நம்பகத்தன்மை",
+    morphTitle: "உருவ மாற்ற பகுப்பாய்வு",
+    surfaceChange: "மேற்பரப்பு பரப்பளவு மாற்றம்",
+    colorDelta: "நிற சமச்சீர்மை",
+    clinicalEvo: "மருத்துவ பரிணாமம்",
+    benignTag: "தீங்கற்ற நிலைத்தன்மை",
+    stableColor: "நிலையான நிறமி பரவல்",
+    noAtypia: "வேகமான மாற்றங்கள் கண்டறியப்படவில்லை",
+    close: "மூடுக"
+  }
+};
+
 export default function App() {
   const [lang, setLang] = useState('en');
   const t = I18N[lang];
+  const modalLabels = modalT[lang] || modalT.en;
 
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -808,7 +863,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-blue-600 selection:text-white antialiased">
+    <div className="min-h-screen bg-slate-950 text-slate-200 font-sans selection:bg-blue-600 selection:text-white antialiased">
       
       {/* ── PRINT-ONLY STYLES ── */}
       <style>{`
@@ -1057,7 +1112,7 @@ export default function App() {
       </section>
 
       {/* Main Diagnostic Workspace */}
-      <main id="diagnostics" className="max-w-7xl mx-auto px-6 py-12 space-y-10">
+      <main id="diagnostics" className="max-w-6xl mx-auto px-6 py-12 space-y-8">
         {error && (
           <div className="no-print p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl flex items-center gap-3 text-sm">
             <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-600" />
@@ -1065,13 +1120,14 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="space-y-8">
           
           {/* Intake Console */}
-          <div className="no-print lg:col-span-5 bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Scan className="w-4 h-4 text-blue-600" /> {t.intakeTitle}
+          <div className="flex flex-col gap-6">
+            <div className="no-print bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl space-y-6">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                <Scan className="w-4 h-4 text-cyan-400" /> {t.intakeTitle}
               </h2>
               <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase font-semibold">{t.intakeStage}</span>
             </div>
@@ -1079,12 +1135,12 @@ export default function App() {
             <form onSubmit={handleAnalyze} className="space-y-5">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold text-slate-700">{t.dermCapture}</label>
+                  <label className="block text-xs font-semibold text-slate-300">{t.dermCapture}</label>
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={startCamera}
-                      className="text-[11px] text-blue-600 hover:text-blue-700 transition flex items-center gap-1 cursor-pointer font-medium underline"
+                      className="text-[11px] text-cyan-500 hover:text-cyan-400 transition flex items-center gap-1 cursor-pointer font-medium underline"
                     >
                       <Camera className="w-3.5 h-3.5" /> {t.liveCamera}
                     </button>
@@ -1102,29 +1158,29 @@ export default function App() {
                             setError(null);
                           });
                       }}
-                      className="text-[11px] text-slate-500 hover:text-slate-700 transition underline cursor-pointer font-medium"
+                      className="text-[11px] text-slate-400 hover:text-slate-200 transition underline cursor-pointer font-medium"
                     >
                       {t.loadSample}
                     </button>
                   </div>
                 </div>
 
-                <div className="relative group border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-4 flex flex-col items-center justify-center transition-all bg-slate-50/70 min-h-[200px] overflow-hidden">
+                <div className="relative group border-2 border-dashed border-slate-700 hover:border-cyan-400/60 rounded-2xl p-4 flex flex-col items-center justify-center transition-all bg-slate-950/50 min-h-[200px] overflow-hidden">
                   {preview ? (
                     <div className="relative w-full h-48">
                       <img src={preview} alt="Lesion Preview" className="w-full h-full object-contain rounded-xl" />
-                      <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl backdrop-blur-xs">
+                      <div className="absolute inset-0 bg-slate-900/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl backdrop-blur-xs">
                         <span className="text-xs font-bold text-white">{t.replaceScan}</span>
                       </div>
                     </div>
                   ) : (
                     <div className="text-center space-y-2.5">
-                      <div className="p-3.5 bg-white border border-slate-200 rounded-2xl w-fit mx-auto text-blue-600 shadow-xs">
+                      <div className="p-3.5 bg-slate-900 border border-slate-700 rounded-2xl w-fit mx-auto text-cyan-400 shadow-inner">
                         <Upload className="w-5 h-5" />
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-slate-700">{t.uploadPlaceholder}</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">{t.uploadSubtext}</p>
+                        <p className="text-xs font-bold text-slate-300">{t.uploadPlaceholder}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{t.uploadSubtext}</p>
                       </div>
                     </div>
                   )}
@@ -1140,8 +1196,8 @@ export default function App() {
               {/* Patient Metadata Grid */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1">
-                    <User className="w-3.5 h-3.5 text-slate-400" /> {t.patientAge}
+                  <label className="block text-xs font-semibold text-slate-300 flex items-center gap-1">
+                    <User className="w-3.5 h-3.5 text-slate-500" /> {t.patientAge}
                   </label>
                   <input 
                     type="number" 
@@ -1149,16 +1205,16 @@ export default function App() {
                     max="105" 
                     value={age} 
                     onChange={(e) => setAge(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 outline-none transition"
+                    className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 focus:border-cyan-400 outline-none transition"
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">{t.bioSex}</label>
+                  <label className="block text-xs font-semibold text-slate-300">{t.bioSex}</label>
                   <select 
                     value={sex} 
                     onChange={(e) => setSex(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 outline-none transition"
+                    className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 focus:border-cyan-400 outline-none transition"
                   >
                     <option value="male">{t.sexMale}</option>
                     <option value="female">{t.sexFemale}</option>
@@ -1168,16 +1224,16 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" /> {t.anatLoc}
+                <label className="block text-xs font-semibold text-slate-300 flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-slate-500" /> {t.anatLoc}
                 </label>
                 <select 
                   value={loc} 
                   onChange={(e) => setLoc(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 outline-none transition capitalize"
+                  className="w-full bg-slate-950/80 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-200 focus:border-cyan-400 outline-none transition capitalize"
                 >
                   {LOCALIZATIONS.map(item => (
-                    <option key={item.value} value={item.value}>
+                    <option key={item.value} value={item.value} className="bg-slate-900 text-slate-200">
                       {lang === 'en' ? item.en : `${item[lang] || item.en} (${item.en})`}
                     </option>
                   ))}
@@ -1201,67 +1257,68 @@ export default function App() {
                 )}
               </button>
             </form>
+            </div>
           </div>
 
           {/* Diagnostic Report Section */}
-          <div className="lg:col-span-7 space-y-6">
+          <div className="space-y-6">
             {result ? (
-              <div id="printable-medical-report" className="space-y-6 bg-white rounded-3xl">
+              <div id="printable-medical-report" className="space-y-6 bg-gradient-to-br from-slate-900 via-slate-900/90 to-blue-950/40 border border-slate-800 rounded-3xl p-8 shadow-2xl backdrop-blur-xl text-slate-200">
                 
                 {/* Confidence warning handled by primary inconclusive state */}
 
-                <div className="p-6 border-b-2 border-slate-200 flex items-center justify-between">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-6">
                   <div className="flex items-center gap-3.5">
                     <img 
                       src={LOGO_URL} 
                       alt="Healora Logo" 
-                      className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-600/20"
+                      className="w-12 h-12 rounded-xl object-cover ring-2 ring-cyan-500/20"
                     />
                     <div>
-                      <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                        HEALORA <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold">NATIONAL TELE-DERMATOLOGY NETWORK</span>
+                      <h2 className="text-xl font-black text-white tracking-tight flex items-center gap-2">
+                        HEALORA <span className="text-xs bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 px-2 py-0.5 rounded font-bold">NATIONAL TELE-DERMATOLOGY NETWORK</span>
                       </h2>
-                      <p className="text-xs text-slate-500">Certified Clinical AI Triage & Diagnostic Dossier</p>
+                      <p className="text-xs text-slate-400">Certified Clinical AI Triage & Diagnostic Dossier</p>
                     </div>
                   </div>
 
                   <div className="text-right flex items-center gap-4">
                     <div>
-                      <p className="text-xs font-mono font-bold text-slate-700">{patientId}</p>
+                      <p className="text-xs font-mono font-bold text-slate-300">{patientId}</p>
                       <p className="text-[11px] text-slate-500">
                         {new Date().toLocaleDateString()} • Verified Node #04
                       </p>
                     </div>
-                    <div className="hidden sm:block p-1.5 bg-slate-100 rounded-lg border border-slate-300 font-mono text-[9px] text-slate-600 text-center leading-tight">
+                    <div className="hidden sm:block p-1.5 bg-slate-950 rounded-lg border border-slate-800 font-mono text-[9px] text-slate-500 text-center leading-tight">
                       [ SECURE ]<br/>VERIFIED
                     </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-3 px-6 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.patientAge}</span>
-                    <span className="font-bold text-slate-800">{age} {t.yearsOld}</span>
+                <div className="grid grid-cols-4 gap-3 py-3 bg-slate-950/50 border border-slate-800 rounded-2xl text-xs">
+                  <div className="px-6 text-center border-r border-slate-800">
+                    <span className="text-slate-500 block text-[10px] uppercase font-bold">{t.patientAge}</span>
+                    <span className="font-bold text-slate-200">{age} {t.yearsOld}</span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.bioSex}</span>
-                    <span className="font-bold text-slate-800 capitalize">
+                  <div className="px-6 text-center border-r border-slate-800">
+                    <span className="text-slate-500 block text-[10px] uppercase font-bold">{t.bioSex}</span>
+                    <span className="font-bold text-slate-200 capitalize">
                       {sex === 'male' ? t.sexMale : sex === 'female' ? t.sexFemale : t.sexUnknown}
                     </span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.anatLoc}</span>
-                    <span className="font-bold text-slate-800 capitalize">
+                  <div className="px-6 text-center border-r border-slate-800">
+                    <span className="text-slate-500 block text-[10px] uppercase font-bold">{t.anatLoc}</span>
+                    <span className="font-bold text-slate-200 capitalize">
                       {LOCALIZATIONS.find(item => item.value === loc)?.[lang] || loc}
                     </span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Inference Engine</span>
-                    <span className="font-bold text-blue-700">DenseNet121</span>
+                  <div className="px-6 text-center">
+                    <span className="text-slate-500 block text-[10px] uppercase font-bold">Inference Engine</span>
+                    <span className="font-bold text-cyan-500">DenseNet121</span>
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-xs space-y-6">
+                <div className="space-y-6">
                   {result.prediction.is_inconclusive ? (
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-rose-50 border border-rose-200 rounded-2xl">
                       <div className="space-y-2">
@@ -1282,15 +1339,15 @@ export default function App() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-slate-50 border border-slate-100 rounded-2xl">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-slate-800/60 border border-slate-700 rounded-2xl backdrop-blur-md shadow-inner">
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.primaryClass}</span>
-                          <span className="text-xs px-2 py-0.5 rounded bg-white text-blue-700 font-mono border border-slate-200 font-semibold">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{t.primaryClass}</span>
+                          <span className="text-xs px-2 py-0.5 rounded bg-slate-900 text-cyan-400 font-mono border border-slate-700 font-semibold">
                             {result.prediction.code}
                           </span>
                         </div>
-                        <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+                        <h3 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
                           {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis)}
                         </h3>
                         <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${getRiskMeta(result.prediction.risk_level).badge}`}>
@@ -1303,7 +1360,7 @@ export default function App() {
                         <div className="relative w-24 h-24 flex items-center justify-center">
                           <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
                             <path
-                              className="stroke-slate-200"
+                              className="stroke-slate-700"
                               strokeWidth="3.2"
                               fill="none"
                               d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
@@ -1318,7 +1375,7 @@ export default function App() {
                             />
                           </svg>
                           <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                            <span className="text-lg font-black text-slate-900 leading-none">{result.prediction.confidence}%</span>
+                            <span className="text-lg font-black text-white leading-none">{result.prediction.confidence}%</span>
                             <span className="text-[9px] text-slate-400 font-semibold mt-0.5 uppercase">{t.matchScore}</span>
                           </div>
                         </div>
@@ -1327,27 +1384,33 @@ export default function App() {
                   )}
 
                   {result.heatmap_overlay && (
-                    <div className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+                    <div className="p-6 bg-slate-800/60 border border-slate-700 rounded-2xl backdrop-blur-md shadow-inner space-y-4">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                        <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
                           {lang === 'en' ? 'Explainable AI: Morphological Attention Map' : lang === 'si' ? 'Explainable AI: රෝග නිශ්චය නිරීක්ෂණ කලාපය' : 'விளக்கமளிக்கும் AI: கவன வரைபடம்'}
                         </span>
-                        <span className="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-mono font-bold">
+                        <span className="text-[10px] bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 px-2 py-0.5 rounded font-mono font-bold">
                           Grad-CAM Active
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 pt-1">
-                        <div className="text-center space-y-1">
-                          <img src={preview} alt="Lesion Input" className="w-full h-36 object-contain rounded-xl border border-slate-200 bg-white" />
-                          <p className="text-[10px] text-slate-500 font-semibold">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full pt-2">
+                        <div className="text-center space-y-3">
+                          <div className="w-full h-80 rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 shadow-inner flex items-center justify-center">
+                            <img src={preview} alt="Lesion Input" className="w-full h-full object-contain" />
+                          </div>
+                          <p className="text-xs text-slate-400 font-semibold">
                             {lang === 'en' ? 'Clinical Dermoscopy' : lang === 'si' ? 'සායනික ඡායාරූපය' : 'மருத்துவ புகைப்படம்'}
                           </p>
                         </div>
-                        <div className="text-center space-y-1">
-                          <img src={result.heatmap_overlay} alt="Attention Overlay" className="w-full h-36 object-contain rounded-xl border border-blue-200 bg-white shadow-xs" />
-                          <p className="text-[10px] text-blue-700 font-semibold">
+                        <div className="text-center space-y-3">
+                          <div className="w-full h-80 rounded-2xl overflow-hidden bg-slate-950 border border-cyan-500/50 shadow-inner relative group flex items-center justify-center">
+                            <img src={result.heatmap_overlay} alt="Attention Overlay" className="w-full h-full object-contain transition-opacity duration-300 group-hover:opacity-0" />
+                            <img src={preview} alt="Base" className="w-full h-full object-contain absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                            <div className="absolute bottom-3 right-3 px-2.5 py-1 bg-black/60 backdrop-blur-sm rounded text-[10px] text-white font-mono pointer-events-none">Hover to compare</div>
+                          </div>
+                          <p className="text-xs text-cyan-400 font-bold">
                             {lang === 'en' ? 'Deep Attention Heatmap' : lang === 'si' ? 'ස්නායුක අවධානම් කලාපය (Heatmap)' : 'AI கவன ஈர்ப்பு வரைபடம்'}
                           </p>
                         </div>
@@ -1362,21 +1425,12 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="flex justify-start">
-                    <button 
-                      onClick={openEvolutionVisualizer}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                    >
-                      <GitCompare className="w-4 h-4" /> Compare with Baseline Scan
-                    </button>
-                  </div>
-
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-blue-600" /> {t.diffSpectrum}
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-cyan-400" /> {t.diffSpectrum}
                     </h4>
                     {result.prediction.is_inconclusive ? (
-                      <div className="p-4 rounded-xl bg-slate-100 border border-slate-200/60 text-center">
+                      <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 text-center">
                         <p className="text-xs font-semibold text-slate-500">
                           {lang === 'en' && 'Probability distribution withheld due to inconclusive reading'}
                           {lang === 'si' && 'රෝග විනිශ්චය අපැහැදිලි බැවින් සම්භාවිතා ප්‍රතිශතයන් පෙන්විය නොහැක'}
@@ -1388,19 +1442,19 @@ export default function App() {
                         {result.class_probabilities.map((item) => {
                           const isTop = item.code === result.prediction.code;
                           return (
-                            <div key={item.code} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 space-y-1">
+                            <div key={item.code} className="p-2.5 rounded-xl bg-slate-800/40 border border-slate-700/60 space-y-1">
                               <div className="flex justify-between items-center text-xs">
-                                <span className={`font-semibold ${isTop ? 'text-blue-700' : 'text-slate-700'}`}>
-                                  {getLocalizedDisease(item.code, item.label)} <span className="text-slate-400 font-mono text-[10px]">({item.code})</span>
+                                <span className={`font-semibold ${isTop ? 'text-cyan-400' : 'text-slate-300'}`}>
+                                  {getLocalizedDisease(item.code, item.label)} <span className="text-slate-500 font-mono text-[10px]">({item.code})</span>
                                 </span>
-                                <span className={`font-bold ${isTop ? 'text-blue-600' : 'text-slate-500'}`}>
+                                <span className={`font-bold ${isTop ? 'text-cyan-400' : 'text-slate-400'}`}>
                                   {item.probability}%
                                 </span>
                               </div>
-                              <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                              <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
                                 <div 
                                   className={`h-full rounded-full bg-gradient-to-r ${
-                                    isTop ? getRiskMeta(item.risk).fill : 'from-slate-400 to-slate-500'
+                                    isTop ? getRiskMeta(item.risk).fill : 'from-slate-600 to-slate-700'
                                   }`}
                                   style={{ width: `${item.probability}%` }}
                                 />
@@ -1413,34 +1467,27 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className={`border-2 rounded-3xl p-6 space-y-5 ${getRiskMeta(result.prediction.risk_level).containerClass}`}>
-                  <div className="flex items-center justify-between border-b border-black/5 pb-3">
+                <div className={`border rounded-3xl p-6 space-y-5 bg-slate-800/60 backdrop-blur-md shadow-inner border-slate-700`}>
+                  <div className="flex items-center justify-between border-b border-slate-700 pb-3">
                     <div className="flex items-center gap-3">
                       <img 
                         src={DOCTOR_IMG} 
                         alt="Doctor" 
-                        className="w-10 h-10 rounded-xl object-cover ring-1 ring-blue-500/20"
+                        className="w-10 h-10 rounded-xl object-cover ring-1 ring-cyan-500/20"
                       />
                       <div>
-                        <h4 className="text-base font-black text-slate-900">{t.directivesTitle}</h4>
-                        <p className="text-[11px] font-bold text-slate-500">PROTOCOL: {getRiskMeta(result.prediction.risk_level).label[lang].toUpperCase()}</p>
+                        <h4 className="text-base font-black text-white">{t.directivesTitle}</h4>
+                        <p className="text-[11px] font-bold text-slate-400">PROTOCOL: {getRiskMeta(result.prediction.risk_level).label[lang].toUpperCase()}</p>
                       </div>
                     </div>
-                    
-                    <button 
-                      onClick={() => window.print()}
-                      className="no-print flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white shadow-xs transition cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" /> {t.exportPdf}
-                    </button>
                   </div>
 
                   <div className="space-y-4 pt-1">
                     {getRiskMeta(result.prediction.risk_level).impression && (
-                      <div className={`p-4 border rounded-2xl text-sm font-medium ${getRiskMeta(result.prediction.risk_level).impressionClass}`}>
+                      <div className={`p-4 border rounded-2xl text-sm font-medium bg-slate-900/50 border-slate-700 text-slate-300`}>
                         <div className="flex items-center gap-2 mb-1">
-                          <Sparkles className="w-4 h-4 opacity-70" />
-                          <span className="font-bold tracking-wide uppercase text-xs opacity-90">
+                          <Sparkles className="w-4 h-4 opacity-70 text-cyan-400" />
+                          <span className="font-bold tracking-wide uppercase text-xs opacity-90 text-cyan-400">
                             {{ en: 'Clinical Impression', si: 'සායනික නිගමනය', ta: 'மருத்துவ முடிவு' }[lang]}
                           </span>
                         </div>
@@ -1457,16 +1504,16 @@ export default function App() {
                         const content = hasTitle ? item.substring(item.indexOf(':') + 1).trim() : item;
                         
                         return (
-                          <div key={idx} className="flex flex-col p-4 bg-slate-50 border border-slate-200/80 rounded-2xl shadow-sm hover:shadow-md transition duration-300">
+                          <div key={idx} className="flex flex-col p-4 bg-slate-900/30 border border-slate-700 rounded-2xl shadow-sm hover:shadow-md transition duration-300">
                             <div className="flex items-center gap-2 mb-2">
-                              <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center flex-shrink-0 shadow-sm">
+                              <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center flex-shrink-0 shadow-sm">
                                 {getInstructionIcon(title)}
                               </div>
-                              <h5 className="text-sm font-bold text-slate-900 leading-tight">
+                              <h5 className="text-sm font-bold text-slate-200 leading-tight">
                                 {title}
                               </h5>
                             </div>
-                            <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                            <p className="text-xs text-slate-400 leading-relaxed font-medium">
                               {content}
                             </p>
                           </div>
@@ -1475,19 +1522,34 @@ export default function App() {
                     </div>
                   </div>
 
-                  <p className="text-[10px] text-slate-400 pt-3 border-t border-black/5 leading-normal">
+                  <div className="no-print flex flex-col sm:flex-row items-center gap-4 pt-4 border-t border-slate-700">
+                    <button 
+                      onClick={openEvolutionVisualizer}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold rounded-xl shadow-lg shadow-cyan-900/30 transition-all cursor-pointer text-sm"
+                    >
+                      <GitCompare className="w-4 h-4" /> Track Lesion Evolution (ABCDE: E)
+                    </button>
+                    <button 
+                      onClick={() => window.print()}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl font-bold transition-all cursor-pointer text-sm"
+                    >
+                      <Download className="w-4 h-4" /> Export Certified Dossier
+                    </button>
+                  </div>
+
+                  <p className="text-[10px] text-slate-500 pt-3 border-t border-slate-700 leading-normal">
                     {t.disclaimer}
                   </p>
                 </div>
 
               </div>
             ) : (
-              <div className="no-print h-full min-h-[440px] bg-white border border-dashed border-slate-300 rounded-3xl p-10 flex flex-col items-center justify-center text-center space-y-4">
-                <div className="p-4 bg-blue-50 rounded-2xl text-blue-600">
+              <div className="no-print h-full min-h-[440px] bg-slate-900/40 border border-dashed border-slate-700 rounded-3xl p-10 flex flex-col items-center justify-center text-center space-y-4 backdrop-blur-sm">
+                <div className="p-4 bg-slate-800 rounded-2xl text-cyan-500 shadow-inner">
                   <Activity className="w-8 h-8 opacity-80" />
                 </div>
                 <div className="max-w-sm space-y-1.5">
-                  <h3 className="text-base font-bold text-slate-800">{t.awaitingTitle}</h3>
+                  <h3 className="text-base font-bold text-slate-200">{t.awaitingTitle}</h3>
                   <p className="text-xs text-slate-500 leading-relaxed">
                     {t.awaitingDesc}
                   </p>
@@ -1495,6 +1557,9 @@ export default function App() {
               </div>
             )}
           </div>
+          
+          {/* Interactive Anatomical Skin Map */}
+          <AnatomicalSkinMap activeSite={loc} />
 
         </div>
       </main>
@@ -1671,9 +1736,9 @@ export default function App() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <GitCompare className="w-5 h-5 text-blue-600" /> Longitudinal Evolution Comparison (ABCDE 'E' Metric)
+                  <GitCompare className="w-5 h-5 text-blue-600" /> {modalLabels.title}
                 </h3>
-                <p className="text-xs text-slate-500">Side-by-side temporal analysis of lesion progression over time.</p>
+                <p className="text-xs text-slate-500">{modalLabels.subtitle}</p>
               </div>
               <button 
                 onClick={() => setShowCompareModal(false)} 
@@ -1686,7 +1751,7 @@ export default function App() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4 shadow-sm">
                 <div className="flex justify-between items-center text-xs">
-                  <span className="font-bold text-slate-500 uppercase tracking-wider">Baseline Scan</span>
+                  <span className="font-bold text-slate-500 uppercase tracking-wider">{modalLabels.baseline}</span>
                   <select 
                     onChange={handleBaselineChange}
                     defaultValue="3_months"
@@ -1715,11 +1780,11 @@ export default function App() {
                 )}
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <div className="p-3 bg-white border border-slate-200 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">Diameter</p>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.diameter}</p>
                     <p className="text-sm font-bold text-slate-800">{compareItems.scan1.diameter || "~4.2mm"}</p>
                   </div>
                   <div className="p-3 bg-white border border-slate-200 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">Confidence</p>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.confidence}</p>
                     <p className="text-sm font-bold text-blue-600">{compareItems.scan1.confidence}{compareItems.scan1.confidence !== 'N/A' && '%'}</p>
                   </div>
                 </div>
@@ -1731,7 +1796,7 @@ export default function App() {
                   <span className="relative inline-flex rounded-full h-4 w-4 bg-blue-500"></span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="font-bold text-blue-700 uppercase tracking-wider">Current Assessment</span>
+                  <span className="font-bold text-blue-700 uppercase tracking-wider">{modalLabels.current}</span>
                   <span className="font-mono text-blue-800 bg-blue-100 px-2 py-1 rounded border border-blue-200 shadow-xs">{compareItems.scan2.date}</span>
                 </div>
                 
@@ -1744,11 +1809,11 @@ export default function App() {
                 )}
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <div className="p-3 bg-white border border-blue-100 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">Diameter</p>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.diameter}</p>
                     <p className="text-sm font-bold text-slate-900">{compareItems.scan2.diameter || "~4.5mm"}</p>
                   </div>
                   <div className="p-3 bg-white border border-blue-100 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">Confidence</p>
+                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.confidence}</p>
                     <p className="text-sm font-bold text-blue-600">{compareItems.scan2.confidence}%</p>
                   </div>
                 </div>
@@ -1759,7 +1824,7 @@ export default function App() {
               <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center gap-2">
                   <Activity className="w-5 h-5 text-emerald-400" />
-                  <span className="font-bold text-sm">Morphological Shift Analysis</span>
+                  <span className="font-bold text-sm">{modalLabels.morphTitle}</span>
                 </div>
                 {isAnalyzingCustomScan && (
                   <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-800 rounded-full border border-slate-700">
@@ -1770,18 +1835,18 @@ export default function App() {
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">Surface Area Change</p>
+                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">{modalLabels.surfaceChange}</p>
                   <p className="text-sm font-medium text-emerald-400">{compareItems.metrics?.areaChange || "+7.1% (Within Stable Limits)"}</p>
                   <div className="mt-2 inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                     {compareItems.metrics?.areaTag || "Benign Stability"}
                   </div>
                 </div>
                 <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">Color Symmetry Delta</p>
+                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">{modalLabels.colorDelta}</p>
                   <p className="text-sm font-medium text-slate-200">{compareItems.metrics?.colorDelta || "Stable Pigment Distribution"}</p>
                 </div>
                 <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">Clinical Evolution</p>
+                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">{modalLabels.clinicalEvo}</p>
                   <p className="text-sm font-medium text-slate-200">{compareItems.metrics?.evolutionStatus || "No Rapid Atypia Detected"}</p>
                 </div>
               </div>
@@ -1792,7 +1857,7 @@ export default function App() {
                 onClick={() => setShowCompareModal(false)}
                 className="px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition cursor-pointer"
               >
-                Close Comparison
+                {modalLabels.close}
               </button>
             </div>
           </div>

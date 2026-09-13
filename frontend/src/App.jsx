@@ -1559,7 +1559,7 @@ export default function App() {
           </div>
           
           {/* Interactive Anatomical Skin Map */}
-          <AnatomicalSkinMap activeSite={loc} />
+          <AnatomicalSkinMap activeSite={loc} lang={lang} />
 
         </div>
       </main>

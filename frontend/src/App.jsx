@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import ClinicalChatbot from './ClinicalChatbot';
 import AnatomicalSkinMap from './AnatomicalSkinMap';
+import ClinicalReferralNetwork from './ClinicalReferralNetwork';
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
 const HERO_IMG = "https://i.pinimg.com/736x/6a/fd/8f/6afd8fe62c3a7c2a0014d894d3ced264.jpg";
 const DERM_SAMPLE_IMG = "https://i.pinimg.com/736x/3d/3f/15/3d3f152ae500a65d56f2c835548c21fd.jpg";
@@ -1558,6 +1559,8 @@ export default function App() {
             )}
           </div>
           
+          <ClinicalReferralNetwork lang={lang} />
+
           {/* Interactive Anatomical Skin Map */}
           <AnatomicalSkinMap activeSite={loc} lang={lang} />
 

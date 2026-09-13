@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+numpy
+pillow
+opencv-python-headless
+tensorflow-cpu
+pydantic
+python-multipart

@@ -892,61 +892,61 @@ export default function App() {
 
       {/* Header */}
       <header className="no-print sticky top-0 z-40 bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 text-white shadow-md border-b border-blue-700/50">
-        <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <div className="flex items-center gap-3.5">
+        <div className="max-w-7xl mx-auto px-6 py-4 min-h-[80px] flex items-center justify-between">
+          <div className="flex items-center gap-4">
             <div className="relative">
               <img 
                 src={LOGO_URL} 
                 alt="Healora Logo" 
-                className="w-11 h-11 rounded-2xl object-cover ring-2 ring-white/30 shadow-md"
+                className="w-12 h-12 rounded-2xl object-cover ring-2 ring-white/30 shadow-md"
               />
-              <span className="absolute -bottom-1 -right-1 flex h-3 w-3">
+              <span className="absolute -bottom-1 -right-1 flex h-3.5 w-3.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500 ring-2 ring-blue-900" />
+                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 ring-2 ring-blue-900" />
               </span>
             </div>
             <div>
-              <span className="text-xl font-extrabold tracking-tight text-white flex items-center gap-2">
+              <span className="text-2xl font-black tracking-tight text-white flex items-center gap-2.5">
                 Healora
-                <span className="text-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 border border-white/20">
+                <span className="text-xs px-2 py-0.5 font-bold rounded-md bg-blue-500/30 text-blue-200 border border-blue-400/40">
                   PRO
                 </span>
               </span>
-              <p className="text-[10px] text-blue-200 tracking-wider uppercase font-medium">{t.tagline}</p>
+              <p className="text-xs font-medium text-blue-200/90 tracking-wider uppercase mt-0.5">{t.tagline}</p>
             </div>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-8 text-xs font-semibold text-blue-100">
-            <a href="#diagnostics" className="hover:text-white transition-colors">{t.navDiag}</a>
-            <a href="#registry" className="hover:text-white transition-colors">Triage Registry</a>
-            <a href="#prevention" className="hover:text-white transition-colors">{t.navPrev}</a>
-            <a href="#guidelines" className="hover:text-white transition-colors">{t.navGuide}</a>
+          <nav className="hidden lg:flex items-center gap-8 text-base font-semibold text-blue-100">
+            <a href="#diagnostics" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navDiag}</a>
+            <a href="#registry" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">Triage Registry</a>
+            <a href="#prevention" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navPrev}</a>
+            <a href="#guidelines" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navGuide}</a>
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-4">
             {/* Language Switcher */}
-            <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/20">
-              <Globe className="w-3.5 h-3.5 text-blue-200 ml-1.5 hidden sm:block" />
+            <div className="flex items-center gap-1 bg-white/10 p-1.5 rounded-xl border border-white/20 shadow-inner">
+              <Globe className="w-4 h-4 text-blue-200 ml-2 hidden sm:block" />
               <button 
                 onClick={() => setLang('en')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                  lang === 'en' ? 'bg-white text-blue-950 shadow-sm' : 'text-blue-100 hover:text-white hover:bg-white/10'
+                className={`px-3.5 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                  lang === 'en' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
                 English
               </button>
               <button 
                 onClick={() => setLang('si')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                  lang === 'si' ? 'bg-white text-blue-950 shadow-sm' : 'text-blue-100 hover:text-white hover:bg-white/10'
+                className={`px-3.5 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                  lang === 'si' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
                 සිංහල
               </button>
               <button 
                 onClick={() => setLang('ta')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                  lang === 'ta' ? 'bg-white text-blue-950 shadow-sm' : 'text-blue-100 hover:text-white hover:bg-white/10'
+                className={`px-3.5 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                  lang === 'ta' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
                 தமிழ்
@@ -954,10 +954,10 @@ export default function App() {
             </div>
 
             {/* User Session UI */}
-            <div className="flex items-center gap-4 border-l border-white/20 pl-4">
+            <div className="flex items-center gap-5 border-l border-white/20 pl-5">
               <button
                 onClick={() => setShowHistoryDrawer(true)}
-                className="flex items-center gap-1.5 text-blue-100 hover:text-white transition cursor-pointer text-xs font-semibold"
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-blue-100 hover:text-white hover:bg-white/10 transition cursor-pointer text-sm font-medium"
               >
                 <History className="w-4 h-4" />
                 <span className="hidden sm:inline">Scan Archive</span>
@@ -966,18 +966,18 @@ export default function App() {
               {currentUser ? (
                 <div className="relative">
                   <div 
-                    className="flex items-center gap-2 group cursor-pointer" 
+                    className="flex items-center gap-3 group cursor-pointer" 
                     onClick={() => setShowProfileMenu(!showProfileMenu)}
                   >
-                    <div className="w-8 h-8 rounded-full bg-blue-100 border border-white flex items-center justify-center overflow-hidden">
-                      <User className="w-4 h-4 text-blue-800" />
+                    <div className="w-10 h-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center overflow-hidden text-white shadow-sm transition group-hover:bg-white/20">
+                      <User className="w-5 h-5" />
                     </div>
                     <div className="hidden sm:flex flex-col text-left">
-                      <span className="text-[11px] font-bold text-white leading-tight flex items-center gap-1">
+                      <span className="text-sm font-bold text-white leading-tight flex items-center gap-1.5">
                         {currentUser.name}
-                        {currentUser.role.includes('Dermatologist') && <ShieldCheck className="w-3 h-3 text-emerald-400" />}
+                        {currentUser.role.includes('Dermatologist') && <ShieldCheck className="w-4 h-4 text-emerald-400" />}
                       </span>
-                      <span className="text-[9px] text-blue-200 uppercase tracking-wide">{currentUser.role}</span>
+                      <span className="text-[11px] font-semibold text-blue-200 uppercase tracking-wider mt-0.5">{currentUser.role}</span>
                     </div>
                   </div>
 

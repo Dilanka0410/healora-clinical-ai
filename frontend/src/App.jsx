@@ -918,7 +918,6 @@ export default function App() {
 
           <nav className="hidden lg:flex items-center gap-8 text-base font-semibold text-blue-100">
             <a href="#diagnostics" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navDiag}</a>
-            <a href="#registry" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">Triage Registry</a>
             <a href="#prevention" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navPrev}</a>
             <a href="#guidelines" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navGuide}</a>
           </nav>

@@ -368,12 +368,12 @@ async def clinical_chat(req: ChatRequest):
     try:
         prompt = f"System: {CLINICAL_SYSTEM_PROMPT}\nUser Language: {req.language}\nUser: {req.message}"
         response = ai_client.models.generate_content(
-            model="gemini-2.5-flash",
+            model="gemini-2.0-flash",
             contents=prompt
         )
         return {"reply": response.text.strip()}
     except Exception as e:
         print(f"⚠️ Gemini chat error: {e}")
         return {
-            "reply": "Our clinical triage assistant is temporarily busy. For suspicious lesions, please schedule a clinical consultation."
+            "reply": f"Our clinical triage assistant is temporarily busy. Error details: {str(e)}"
         }

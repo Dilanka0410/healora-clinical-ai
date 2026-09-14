@@ -44,14 +44,40 @@ LOCALIZATIONS = [
 LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 
 # ----------------- Model Initialization -----------------
-# 1. Primary Diagnostic DenseNet Model (Native Keras 3 Deserialization)
+# 1. Primary Diagnostic DenseNet Model (Bypassing quantization_config)
 try:
     print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
-    model = keras.models.load_model(MODEL_PATH, compile=False, safe_mode=False)
+
+    class CompatibleDense(keras.layers.Dense):
+        @classmethod
+        def from_config(cls, config):
+            config.pop('quantization_config', None)
+            return super().from_config(config)
+
+    model = keras.models.load_model(
+        MODEL_PATH,
+        compile=False,
+        safe_mode=False,
+        custom_objects={'Dense': CompatibleDense}
+    )
     print("✅ Diagnostic model loaded successfully.")
 except Exception as e:
-    model = None
-    print(f"⚠️ Model load error: {e}")
+    try:
+        class CompatibleTFDense(tf.keras.layers.Dense):
+            @classmethod
+            def from_config(cls, config):
+                config.pop('quantization_config', None)
+                return super().from_config(config)
+
+        model = tf.keras.models.load_model(
+            MODEL_PATH,
+            compile=False,
+            custom_objects={'Dense': CompatibleTFDense}
+        )
+        print("✅ Diagnostic model loaded successfully via fallback.")
+    except Exception as e2:
+        model = None
+        print(f"⚠️ Model load error: {e} | Fallback: {e2}")
 
 # 2. Lightweight Zero-Training ImageNet Gatekeeper
 try:

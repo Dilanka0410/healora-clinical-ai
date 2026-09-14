@@ -291,6 +291,9 @@ async def predict(
     try:
         contents = await image.read()
         pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
+        
+        # AGGRESSIVE DOWNSCALE: immediately limit image size to max 500x500 to prevent DullRazor & cv2 from causing OOM
+        pil_img.thumbnail((500, 500))
         img_np = np.array(pil_img)
 
         clean_img = apply_dull_razor(img_np)
@@ -308,14 +311,9 @@ async def predict(
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
 
-        single_img_tensor = np.expand_dims(base_tensor, axis=0)
-        gradcam_overlay = generate_multimodal_gradcam(
-            model=model,
-            img_tensor=single_img_tensor,
-            meta_tensor=meta_vec,
-            pred_index=pred_idx,
-            raw_clean_img=clean_img
-        )
+        # DISABLED GRAD-CAM: TensorFlow GradientTape backward pass requires ~1GB RAM for DenseNet. 
+        # This instantly OOMs Render's 512MB free tier, dropping the connection (CORS ERR_FAILED).
+        gradcam_overlay = None
 
         breakdown = []
         for i, c in enumerate(CLASSES):

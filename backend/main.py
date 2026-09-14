@@ -376,7 +376,7 @@ async def clinical_chat(req: ChatRequest):
             # Run the synchronous generate_content in a thread to prevent blocking the async loop
             response = await asyncio.to_thread(
                 ai_client.models.generate_content,
-                model="gemini-3.6-flash",
+                model="gemini-1.5-flash",
                 contents=prompt
             )
             return {"reply": response.text.strip()}

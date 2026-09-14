@@ -298,19 +298,11 @@ async def predict(
         base_tensor = resized.astype(np.float32) / 255.0
         meta_vec = vectorize_metadata(age, sex, localization)
 
-        tta_variants = [
-            base_tensor,
-            np.fliplr(base_tensor),
-            np.flipud(base_tensor),
-            np.clip(base_tensor * 1.08, 0.0, 1.0),
-            np.clip(base_tensor * 0.92, 0.0, 1.0)
-        ]
-
-        batch_imgs = np.stack(tta_variants, axis=0)
-        batch_meta = np.repeat(meta_vec, repeats=5, axis=0)
-
-        preds = model.predict({'image_input': batch_imgs, 'metadata_input': batch_meta}, verbose=0)
-        mean_preds = np.mean(preds, axis=0)
+        # To prevent Out-Of-Memory (OOM) crashes on Render, use a single image instead of a batch of 5.
+        single_img_tensor = np.expand_dims(base_tensor, axis=0)
+        
+        preds = model.predict({'image_input': single_img_tensor, 'metadata_input': meta_vec}, verbose=0)
+        mean_preds = preds[0]  # Just use the single prediction instead of mean
 
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]

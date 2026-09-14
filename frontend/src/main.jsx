@@ -9,12 +9,15 @@ createRoot(document.getElementById('root')).render(
   </StrictMode>,
 )
 
-// Register Healora PRO Progressive Web App (PWA) Service Worker
+// Unregister any existing Service Workers to prevent API request interception
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker
-      .register('/sw.js')
-      .then((reg) => console.log('✅ Healora PRO ServiceWorker Registered with scope:', reg.scope))
-      .catch((err) => console.log('⚠️ ServiceWorker Registration failed:', err));
+  navigator.serviceWorker.getRegistrations().then((registrations) => {
+    for (let registration of registrations) {
+      registration.unregister().then(
+        (boolean) => {
+          if (boolean) console.log('✅ ServiceWorker unregistered successfully.');
+        }
+      );
+    }
   });
 }

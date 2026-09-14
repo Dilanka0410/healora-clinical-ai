@@ -6,10 +6,15 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(self.clients.claim());
+  e.waitUntil(
+    self.clients.claim().then(() => {
+      // Unregister itself
+      self.registration.unregister();
+    })
+  );
 });
 
 self.addEventListener('fetch', (e) => {
-  // Pass-through network fetch for clinical data
-  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+  // Completely bypass the service worker for all fetch requests
+  e.respondWith(fetch(e.request));
 });

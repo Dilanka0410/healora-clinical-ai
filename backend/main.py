@@ -368,7 +368,7 @@ async def clinical_chat(req: ChatRequest):
     try:
         prompt = f"System: {CLINICAL_SYSTEM_PROMPT}\nUser Language: {req.language}\nUser: {req.message}"
         response = ai_client.models.generate_content(
-            model="gemini-2.0-flash",
+            model="gemini-3.6-flash",
             contents=prompt
         )
         return {"reply": response.text.strip()}

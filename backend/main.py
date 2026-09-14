@@ -8,6 +8,7 @@ import tensorflow as tf
 from PIL import Image
 from pydantic import BaseModel
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
 from google import genai
@@ -16,15 +17,11 @@ app = FastAPI(title="Healora PRO - Clinical AI Engine", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "https://healora-clinical-ai.vercel.app",
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "*"
-    ],
+    allow_origins=["*"],
     allow_credentials=False,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
 
 # ----------------- Configurations & Constants -----------------
@@ -277,6 +274,10 @@ def health_check():
     }
 
 
+@app.options("/predict")
+async def predict_options():
+    return {"status": "ok"}
+
 @app.post("/predict")
 async def predict(
     image: UploadFile = File(...),
@@ -347,10 +348,10 @@ async def predict(
             "class_probabilities": breakdown,
             "heatmap_overlay": gradcam_overlay
         }
-    except HTTPException as he:
-        raise he
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"error": str(e), "detail": "Prediction failed"})
 
 
 # ----------------- Gemini Clinical Chatbot -----------------

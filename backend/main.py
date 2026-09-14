@@ -3,6 +3,7 @@ import os
 import cv2
 import base64
 import numpy as np
+import keras
 import tensorflow as tf
 from PIL import Image
 from pydantic import BaseModel
@@ -43,10 +44,10 @@ LOCALIZATIONS = [
 LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 
 # ----------------- Model Initialization -----------------
-# 1. Primary Diagnostic DenseNet Model
+# 1. Primary Diagnostic DenseNet Model (Native Keras 3 Deserialization)
 try:
     print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
-    model = tf.keras.models.load_model(MODEL_PATH, compile=False)
+    model = keras.models.load_model(MODEL_PATH, compile=False, safe_mode=False)
     print("✅ Diagnostic model loaded successfully.")
 except Exception as e:
     model = None
@@ -95,7 +96,6 @@ def is_valid_skin_image(image_bytes: bytes, min_skin_ratio=0.15) -> bool:
     if img is None or not is_natural_dermoscopy_texture(img):
         return False
 
-    # Ignore bottom 10% (captions/margins)
     h, w, _ = img.shape
     crop = img[0:int(h * 0.9), :]
 
@@ -112,7 +112,6 @@ def is_valid_skin_image(image_bytes: bytes, min_skin_ratio=0.15) -> bool:
 
 
 def is_everyday_object_or_scene(img_np: np.ndarray) -> tuple[bool, str]:
-    """Uses MobileNetV2 to intercept everyday objects, rooms, and scenes."""
     if gatekeeper_model is None:
         return False, ""
 
@@ -158,18 +157,18 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
         densenet_submodel = None
 
         for layer in model.layers:
-            if 'densenet' in layer.name.lower() or isinstance(layer, tf.keras.Model):
+            if 'densenet' in layer.name.lower() or isinstance(layer, (tf.keras.Model, keras.Model)):
                 densenet_submodel = layer
                 break
 
         if densenet_submodel:
             for l in reversed(densenet_submodel.layers):
-                if isinstance(l, tf.keras.layers.Conv2D) or 'conv' in l.name.lower() or 'relu' in l.name.lower():
+                if 'conv' in l.name.lower() or 'relu' in l.name.lower():
                     target_layer = l
                     break
         else:
             for l in reversed(model.layers):
-                if isinstance(l, tf.keras.layers.Conv2D) or 'conv' in l.name.lower():
+                if 'conv' in l.name.lower():
                     target_layer = l
                     break
 
@@ -182,7 +181,7 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
         if target_layer is None:
             return None
 
-        grad_model = tf.keras.models.Model(
+        grad_model = keras.Model(
             inputs=model.inputs,
             outputs=[target_layer.output, model.output]
         )
@@ -247,30 +246,11 @@ async def predict(
         pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
         img_np = np.array(pil_img)
 
-        # --- GATEKEEPERS DISABLED FOR PRESENTATION ---
-        # Gate 1: Skin Density & Micro-texture check
-        # if not is_valid_skin_image(contents):
-        #     raise HTTPException(
-        #         status_code=400,
-        #         detail="Invalid Input: Non-dermatological image detected (texture/color failure)."
-        #     )
-        #
-        # Gate 2: ImageNet Object/Scene Interceptor
-        # is_obj, detected_label = is_everyday_object_or_scene(img_np)
-        # if is_obj:
-        #     raise HTTPException(
-        #         status_code=400,
-        #         detail=f"Invalid Input: Detected non-medical scene '{detected_label}'. Please provide a close-up lesion photo."
-        #     )
-        # ---------------------------------------------
-        
-        # Preprocessing & DullRazor Hair Suppression
         clean_img = apply_dull_razor(img_np)
         resized = cv2.resize(clean_img, (224, 224))
         base_tensor = resized.astype(np.float32) / 255.0
         meta_vec = vectorize_metadata(age, sex, localization)
 
-        # 5-Fold Test-Time Augmentation (TTA)
         tta_variants = [
             base_tensor,
             np.fliplr(base_tensor),
@@ -289,7 +269,6 @@ async def predict(
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
 
-        # Grad-CAM Heatmap
         single_img_tensor = np.expand_dims(base_tensor, axis=0)
         gradcam_overlay = generate_multimodal_gradcam(
             model=model,
@@ -331,7 +310,7 @@ async def predict(
 # ----------------- Gemini Clinical Chatbot -----------------
 class ChatRequest(BaseModel):
     message: str
-    language: str = "en"  # "en" or "si"
+    language: str = "en"
 
 CLINICAL_SYSTEM_PROMPT = """
 You are Healora Clinical AI, an empathetic, highly specialized tele-dermatology assistant tailored for South Asian / brown skin contexts.

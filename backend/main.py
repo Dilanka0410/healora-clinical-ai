@@ -46,6 +46,13 @@ LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 # ----------------- Model Initialization -----------------
 # 1. Primary Diagnostic DenseNet Model (Bypassing quantization_config)
 try:
+    if not os.path.exists(MODEL_PATH):
+        print(f"⏳ Model not found at {MODEL_PATH}. Downloading via gdown...")
+        import gdown
+        os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
+        gdown.download(id='177BTAI4h_lUH1EKEGLLxk0ILzoUNMQMu', output=MODEL_PATH, quiet=False)
+        print("✅ Model downloaded successfully.")
+
     print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
     import zipfile
     import json

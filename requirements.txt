@@ -1,4 +1,4 @@
-fastapi
+﻿fastapi
 uvicorn
 numpy
 pillow
@@ -7,3 +7,4 @@ tensorflow-cpu
 pydantic
 python-multipart
 google-genai
+gdown

@@ -47,37 +47,45 @@ LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 # 1. Primary Diagnostic DenseNet Model (Bypassing quantization_config)
 try:
     print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
+    import zipfile
+    import json
+    import tempfile
 
-    class CompatibleDense(keras.layers.Dense):
-        @classmethod
-        def from_config(cls, config):
-            config.pop('quantization_config', None)
-            return super().from_config(config)
+    def remove_quantization_config(d):
+        if isinstance(d, dict):
+            d.pop('quantization_config', None)
+            for v in d.values():
+                remove_quantization_config(v)
+        elif isinstance(d, list):
+            for item in d:
+                remove_quantization_config(item)
 
-    model = keras.models.load_model(
-        MODEL_PATH,
-        compile=False,
-        safe_mode=False,
-        custom_objects={'Dense': CompatibleDense}
-    )
-    print("✅ Diagnostic model loaded successfully.")
-except Exception as e:
+    temp_fd, temp_path = tempfile.mkstemp(suffix=".keras")
+    os.close(temp_fd)
+
     try:
-        class CompatibleTFDense(tf.keras.layers.Dense):
-            @classmethod
-            def from_config(cls, config):
-                config.pop('quantization_config', None)
-                return super().from_config(config)
+        with zipfile.ZipFile(MODEL_PATH, 'r') as zin:
+            with zipfile.ZipFile(temp_path, 'w') as zout:
+                for item in zin.infolist():
+                    if item.filename == "config.json":
+                        config_data = json.loads(zin.read(item.filename).decode('utf-8'))
+                        remove_quantization_config(config_data)
+                        zout.writestr(item.filename, json.dumps(config_data).encode('utf-8'))
+                    else:
+                        zout.writestr(item, zin.read(item.filename))
 
-        model = tf.keras.models.load_model(
-            MODEL_PATH,
+        model = keras.models.load_model(
+            temp_path,
             compile=False,
-            custom_objects={'Dense': CompatibleTFDense}
+            safe_mode=False
         )
-        print("✅ Diagnostic model loaded successfully via fallback.")
-    except Exception as e2:
-        model = None
-        print(f"⚠️ Model load error: {e} | Fallback: {e2}")
+        print("✅ Diagnostic model loaded successfully.")
+    finally:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+except Exception as e:
+    model = None
+    print(f"⚠️ Model load error: {e}")
 
 # 2. Lightweight Zero-Training ImageNet Gatekeeper
 try:

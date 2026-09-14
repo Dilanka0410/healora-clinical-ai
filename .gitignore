@@ -1,8 +1,6 @@
-﻿venv/
+venv/
 env/
 __pycache__/
-*.keras
-*.h5
 *.tflite
 *.pt
 *.pth
@@ -10,3 +8,4 @@ __pycache__/
 node_modules/
 dist/
 .vite/
+backend/models/*

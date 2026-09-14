@@ -56,7 +56,7 @@ export default function ClinicalChatbot() {
     scrollToBottom();
   }, [messages, isOpen]);
 
-  const handleSend = (text) => {
+  const handleSend = async (text) => {
     const query = typeof text === 'string' ? text : input;
     if (!query.trim()) return;
 
@@ -64,24 +64,19 @@ export default function ClinicalChatbot() {
     setMessages(prev => [...prev, { type: 'user', text: query }]);
     setInput('');
 
-    // Generate bot response
-    setTimeout(() => {
-      const lowerQuery = query.toLowerCase();
-      let foundResponse = null;
-
-      for (const rule of QA_RULES) {
-        if (rule.keywords.some(kw => lowerQuery.includes(kw))) {
-          foundResponse = rule.response;
-          break;
-        }
-      }
-
-      if (!foundResponse) {
-        foundResponse = "I'm a simple demo assistant and can only answer questions related to melanoma, sun protection, ABCDE rules, and basic diagnostic info. For accurate medical advice, please consult a certified dermatologist.";
-      }
-
-      setMessages(prev => [...prev, { type: 'bot', text: foundResponse }]);
-    }, 600);
+    try {
+      const res = await fetch('https://healora-clinical-ai-1.onrender.com/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: query, language: 'en' })
+      });
+      if (!res.ok) throw new Error('API error');
+      const data = await res.json();
+      
+      setMessages(prev => [...prev, { type: 'bot', text: data.reply }]);
+    } catch (err) {
+      setMessages(prev => [...prev, { type: 'bot', text: 'Our clinical triage assistant is temporarily busy. For suspicious lesions, please schedule a clinical consultation.' }]);
+    }
   };
 
   const clearChat = () => {

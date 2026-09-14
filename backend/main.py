@@ -1,5 +1,6 @@
 import io
 import os
+import asyncio
 import cv2
 import base64
 import numpy as np
@@ -365,15 +366,34 @@ async def clinical_chat(req: ChatRequest):
             "reply": "Clinical Assistant service is offline. Please consult a board-certified dermatologist directly for urgent evaluations."
         }
 
-    try:
-        prompt = f"System: {CLINICAL_SYSTEM_PROMPT}\nUser Language: {req.language}\nUser: {req.message}"
-        response = ai_client.models.generate_content(
-            model="gemini-3.6-flash",
-            contents=prompt
-        )
-        return {"reply": response.text.strip()}
-    except Exception as e:
-        print(f"⚠️ Gemini chat error: {e}")
-        return {
-            "reply": f"Our clinical triage assistant is temporarily busy. Error details: {str(e)}"
-        }
+    prompt = f"System: {CLINICAL_SYSTEM_PROMPT}\nUser Language: {req.language}\nUser: {req.message}"
+    
+    max_retries = 4
+    last_error = ""
+
+    for attempt in range(max_retries):
+        try:
+            # Run the synchronous generate_content in a thread to prevent blocking the async loop
+            response = await asyncio.to_thread(
+                ai_client.models.generate_content,
+                model="gemini-3.6-flash",
+                contents=prompt
+            )
+            return {"reply": response.text.strip()}
+        except Exception as e:
+            last_error = str(e)
+            print(f"⚠️ Gemini chat attempt {attempt + 1} failed: {last_error}")
+            
+            # If it's a 503 high demand or quota issue, wait and retry
+            if "503" in last_error or "UNAVAILABLE" in last_error or "high demand" in last_error.lower():
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(1.5 * (2 ** attempt))  # Wait 1.5s, 3s, 6s...
+                    continue
+            
+            # If it's another error, or we ran out of retries, break out of loop
+            break
+
+    # If we get here, all retries failed
+    return {
+        "reply": f"I apologize, but the AI is experiencing unusually high demand right now. Please try your question again in a minute. (Error: {last_error})"
+    }

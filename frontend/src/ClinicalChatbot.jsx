@@ -65,7 +65,7 @@ export default function ClinicalChatbot() {
     setInput('');
 
     try {
-      const res = await fetch('https://healora-clinical-ai-1.onrender.com/chat', {
+      const res = await fetch('https://healora-clinical-ai-2.onrender.com/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: query, language: 'en' })

@@ -475,7 +475,7 @@ export default function App() {
     formData.append('localization', loc);
 
     try {
-      const res = await fetch('https://healora-clinical-ai-1.onrender.com/predict', {
+      const res = await fetch('https://healora-clinical-ai-2.onrender.com/predict', {
         method: 'POST',
         body: formData,
       });

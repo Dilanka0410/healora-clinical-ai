@@ -1,57 +1,125 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw } from 'lucide-react';
+import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Sparkles } from 'lucide-react';
 
-const QA_RULES = [
-  {
-    keywords: ["melanoma"],
-    response: "Melanoma is a serious form of skin cancer that begins in cells known as melanocytes. Early detection is critical. Disclaimer: Please consult a certified dermatologist for any suspicious moles."
+const CHAT_API_URL = 'http://127.0.0.1:8000/chat';
+
+const CHAT_I18N = {
+  en: {
+    fabLabel: 'Ask Healora AI',
+    title: 'Healora AI Assistant',
+    subtitle: 'Clinical Triage Agent',
+    welcome: 'Hello! I am the Healora Clinical AI Assistant. Ask me about your skin health or upload a dermoscopy scan in Diagnostic Intake for personalized context.',
+    placeholder: 'Type a clinical question...',
+    loadingPlaceholder: 'AI is analyzing...',
+    disclaimer: 'Dermatologist / biopsy required for definitive diagnosis.',
+    watchDemo: 'Watch Demo Walkthrough',
+    scanLinked: 'Scan context linked',
+    quickPrompts: [
+      'Explain my diagnosis',
+      'What is the ABCDE rule?',
+      'Sun protection tips for brown skin'
+    ],
+    suggestedChips: [
+      'When to see a doctor?',
+      'Should I upload a scan?'
+    ],
+    unreachableError: 'Cannot reach the local Healora backend (http://127.0.0.1:8000). Please make sure the FastAPI server is running locally, and consult a board-certified dermatologist for urgent evaluations.',
+    serverError: 'The Healora AI service returned an unexpected error. Please try again shortly or consult a certified dermatologist.'
   },
-  {
-    keywords: ["sun", "spf", "sun protection"],
-    response: "For effective sun protection, use a broad-spectrum sunscreen with an SPF of at least 30, reapply every two hours, and seek shade during peak sun hours (10 AM - 4 PM). Disclaimer: Consult a certified dermatologist."
+  si: {
+    fabLabel: 'Healora AI අසන්න',
+    title: 'Healora AI සහායක',
+    subtitle: 'සායනික වර්ගීකරණ සහායක',
+    welcome: 'ආයුබෝවන්! මම Healora සායනික AI සහායකයායි. සමේ සෞඛ්‍යය ගැන විමසන්න හෝ Diagnostic Intake කොටසේ සමේ ඡායාරූපයක් උඩුගත කරන්න.',
+    placeholder: 'ඔබේ ප්‍රශ්නය ඇතුළත් කරන්න...',
+    loadingPlaceholder: 'AI පිළිතුර සකසමින් පවතී...',
+    disclaimer: 'ස්ථිර රෝග විනිශ්චය සඳහා චර්ම රෝග වෛද්‍යවරයෙකු / Biopsy පරීක්ෂාව අවශ්‍ය වේ.',
+    watchDemo: 'වීඩියෝ මගපෙන්වීම බලන්න',
+    scanLinked: 'ස්කෑන් ප්‍රතිඵලය සම්බන්ධ කර ඇත',
+    quickPrompts: [
+      'මගේ රෝග විනිශ්චය පැහැදිලි කරන්න',
+      'ABCDE නීතිය යනු කුමක්ද?',
+      'දුඹුරු සම සඳහා හිරු ආරක්ෂණ උපදෙස්'
+    ],
+    suggestedChips: [
+      'වෛද්‍යවරයෙකු හමුවිය යුත්තේ කවදාද?',
+      'මම ස්කෑන් එකක් උඩුගත කළ යුතුද?'
+    ],
+    unreachableError: 'ප්‍රාදේශීය Healora සේවාදායකය (http://127.0.0.1:8000) වෙත සම්බන්ධ විය නොහැක. කරුණාකර FastAPI backend සේවාව ක්‍රියාත්මක බව තහවුරු කර ගන්න.',
+    serverError: 'Healora AI සේවාවෙන් දෝෂයක් ඇති විය. කරුණාකර මොහොතකින් නැවත උත්සාහ කරන්න.'
   },
-  {
-    keywords: ["biopsy"],
-    response: "A skin biopsy is a simple procedure where a doctor removes a small sample of skin for testing to diagnose skin conditions or diseases. Disclaimer: Consult a certified dermatologist."
-  },
-  {
-    keywords: ["doctor", "dermatologist", "appointment"],
-    response: "If you notice a spot that is changing, bleeding, or looks different from others, you should schedule an appointment with a doctor immediately. Disclaimer: Consult a certified dermatologist."
-  },
-  {
-    keywords: ["brown skin", "dark skin", "melanin"],
-    response: "While individuals with darker skin tones have more melanin, which offers some natural protection, skin cancer can still occur (often in less sun-exposed areas like palms or soles). Sunscreen is still recommended! Disclaimer: Consult a certified dermatologist."
-  },
-  {
-    keywords: ["explain my diagnosis", "diagnosis"],
-    response: "Your Healora scan provides a preliminary probabilistic assessment of your skin lesion based on visual patterns. It is NOT a definitive diagnosis. Always have a medical professional evaluate the lesion physically. Disclaimer: Consult a certified dermatologist."
-  },
-  {
-    keywords: ["abcde", "abcde rule"],
-    response: "The ABCDE rule helps identify potential melanomas: Asymmetry, Border irregularity, Color variations, Diameter over 6mm, and Evolving shape or size over time. Disclaimer: Consult a certified dermatologist."
-  },
-  {
-    keywords: ["ok", "thank", "got it", "understood", "thanks"],
-    response: "You're welcome! Feel free to ask about any symptoms, sun protection, or upload a lesion image to begin triaging."
-  },
-  {
-    keywords: ["hi", "hello", "hey", "greetings"],
-    response: "Hello! I am Healora's clinical triage assistant. How can I help you navigate your skin health today?"
+  ta: {
+    fabLabel: 'Healora AI-யிடம் கேளுங்கள்',
+    title: 'Healora AI உதவியாளர்',
+    subtitle: 'மருத்துவ வகைப்படுத்தல் உதவியாளர்',
+    welcome: 'வணக்கம்! நான் Healora மருத்துவ AI உதவியாளர். தோல் ஆரோக்கியம் குறித்துக் கேளுங்கள் அல்லது Diagnostic Intake பகுதியில் தோல் புகைப்படத்தைப் பதிவேற்றுங்கள்.',
+    placeholder: 'உங்கள் கேள்வியைத் தட்டச்சு செய்யவும்...',
+    loadingPlaceholder: 'AI பதிலளிக்கிறது...',
+    disclaimer: 'உறுதியான நோயறிதலுக்கு தோல் மருத்துவர் / பயாப்ஸி அவசியம்.',
+    watchDemo: 'டெமோ வீடியோவைப் பார்க்கவும்',
+    scanLinked: 'ஸ்கேன் தகவல் இணைக்கப்பட்டது',
+    quickPrompts: [
+      'எனது பரிசோதனை முடிவை விளக்கவும்',
+      'ABCDE விதி என்றால் என்ன?',
+      'பழுப்பு நிற தோலுக்கான சூரிய பாதுகாப்பு'
+    ],
+    suggestedChips: [
+      'மருத்துவரை எப்போது பார்க்க வேண்டும்?',
+      'ஸ்கேன் பதிவேற்ற வேண்டுமா?'
+    ],
+    unreachableError: 'உள்ளூர் Healora பின்புல சேவையகத்தை (http://127.0.0.1:8000) அணுக முடியவில்லை. FastAPI சேவையகம் இயங்குகிறதா எனச் சரிபார்க்கவும்.',
+    serverError: 'Healora AI சேவையில் எதிர்பாராத பிழை ஏற்பட்டது. சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.'
   }
-];
+};
 
-export default function ClinicalChatbot() {
+function formatScanContext(scanResult) {
+  if (!scanResult || !scanResult.prediction) return '';
+  const { prediction, class_probabilities } = scanResult;
+  const topDiffs = Array.isArray(class_probabilities)
+    ? class_probabilities
+        .slice(0, 3)
+        .map((c) => `${c.label} (${c.code}): ${c.probability}%`)
+        .join(', ')
+    : '';
+
+  return [
+    `Primary Classification: ${prediction.diagnosis} (${prediction.code})`,
+    `Risk Level: ${prediction.risk_level}`,
+    `Confidence: ${prediction.confidence}%`,
+    `Inconclusive: ${prediction.is_inconclusive ? 'Yes' : 'No'}`,
+    topDiffs ? `Top Differential Probabilities: ${topDiffs}` : ''
+  ]
+    .filter(Boolean)
+    .join(' | ');
+}
+
+export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpenVideo }) {
+  const [chatLang, setChatLang] = useState(lang || 'en');
+  const ui = CHAT_I18N[chatLang] || CHAT_I18N.en;
+
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
-    { type: 'bot', text: 'Hello! I am the Healora AI Health Assistant. How can I help you understand your skin health today?' }
+    { type: 'bot', text: ui.welcome }
   ]);
   const [input, setInput] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef(null);
 
-  const [isLoading, setIsLoading] = useState(false);
+  useEffect(() => {
+    setChatLang(lang || 'en');
+  }, [lang]);
+
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].type === 'bot' && !prev[0].isError) {
+        return [{ type: 'bot', text: ui.welcome }];
+      }
+      return prev;
+    });
+  }, [chatLang, ui.welcome]);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -59,91 +127,193 @@ export default function ClinicalChatbot() {
   }, [messages, isOpen, isLoading]);
 
   const handleSend = async (text) => {
-    const query = typeof text === 'string' ? text : input;
-    if (!query.trim() || isLoading) return;
+    const query = (typeof text === 'string' ? text : input).trim();
+    if (!query || isLoading) return;
 
-    // Add user message
-    setMessages(prev => [...prev, { type: 'user', text: query }]);
+    setMessages((prev) => [...prev, { type: 'user', text: query }]);
     setInput('');
     setIsLoading(true);
 
+    const scanContext = formatScanContext(scanResult);
+
     try {
-      const res = await fetch('https://healora-clinical-ai-2.onrender.com/chat', {
+      const res = await fetch(CHAT_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: query, language: 'en' })
+        body: JSON.stringify({
+          message: query,
+          language: chatLang || 'en',
+          scan_context: scanContext
+        })
       });
-      if (!res.ok) throw new Error('API error');
-      const data = await res.json();
-      
-      setMessages(prev => [...prev, { type: 'bot', text: data.reply }]);
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok) {
+        const detail = data?.detail || data?.error || ui.serverError;
+        setMessages((prev) => [
+          ...prev,
+          { type: 'bot', isError: true, text: `Error (${res.status}): ${detail}` }
+        ]);
+        return;
+      }
+
+      if (!data || typeof data.reply !== 'string' || !data.reply.trim()) {
+        setMessages((prev) => [
+          ...prev,
+          { type: 'bot', isError: true, text: ui.serverError }
+        ]);
+        return;
+      }
+
+      setMessages((prev) => [...prev, { type: 'bot', text: data.reply }]);
     } catch (err) {
-      setMessages(prev => [...prev, { type: 'bot', text: 'Our clinical triage assistant is temporarily busy. For suspicious lesions, please schedule a clinical consultation.' }]);
+      const isNetworkError =
+        err instanceof TypeError ||
+        /failed to fetch|networkerror|load failed|connection refused/i.test(err?.message || '');
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          type: 'bot',
+          isError: true,
+          text: isNetworkError
+            ? ui.unreachableError
+            : `${ui.serverError} (${err?.message || 'Unknown error'})`
+        }
+      ]);
     } finally {
       setIsLoading(false);
     }
   };
 
   const clearChat = () => {
-    setMessages([
-      { type: 'bot', text: 'Hello! I am the Healora AI Health Assistant. How can I help you understand your skin health today?' }
-    ]);
+    setMessages([{ type: 'bot', text: ui.welcome }]);
   };
 
-  const quickPrompts = [
-    'Explain my diagnosis',
-    'What is the ABCDE rule?',
-    'Sun protection tips for brown skin'
-  ];
-
-  const suggestedChips = [
-    'Check Melanin Risk',
-    'When to see a doctor?'
-  ];
+  const hasScanContext = Boolean(scanResult && scanResult.prediction);
 
   return (
     <>
       {/* Floating Action Button */}
       <button
+        type="button"
         onClick={() => setIsOpen(true)}
-        className={`fixed bottom-6 right-6 z-50 p-4 bg-blue-600 text-white rounded-full shadow-2xl hover:bg-blue-700 transition-transform ${isOpen ? 'scale-0' : 'scale-100'} cursor-pointer flex items-center justify-center group`}
+        aria-label={ui.fabLabel}
+        className={`fixed bottom-6 right-6 z-50 p-4 bg-blue-600 text-white rounded-full shadow-2xl hover:bg-blue-700 transition-transform ${isOpen ? 'scale-0 pointer-events-none' : 'scale-100'} cursor-pointer flex items-center justify-center group`}
       >
         <MessageCircle className="w-6 h-6" />
         <span className="absolute right-full mr-4 bg-slate-900 text-white text-xs px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none">
-          Ask Healora AI
+          {ui.fabLabel}
         </span>
       </button>
 
       {/* Chat Window */}
       <div className={`fixed bottom-6 right-6 z-50 w-[350px] h-[550px] max-h-[85vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col transition-all duration-300 transform origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'}`}>
-        
         {/* Header */}
         <div className="bg-blue-600 text-white p-4 rounded-t-2xl flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-2">
             <Bot className="w-5 h-5" />
             <div>
-              <h3 className="text-sm font-bold">Healora AI Assistant</h3>
-              <p className="text-[10px] text-blue-100">Clinical Demo Agent</p>
+              <h3 className="text-sm font-bold">{ui.title}</h3>
+              <p className="text-[10px] text-blue-100">{ui.subtitle}</p>
             </div>
           </div>
           <div className="flex items-center gap-1">
-            <button onClick={clearChat} title="Reset Chat" className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer">
+            {typeof onOpenVideo === 'function' && (
+              <button
+                type="button"
+                onClick={onOpenVideo}
+                title={ui.watchDemo}
+                className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={clearChat}
+              title="Reset Chat"
+              className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer"
+            >
               <RefreshCw className="w-4 h-4" />
             </button>
-            <button onClick={() => setIsOpen(false)} className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              title="Close Chat"
+              className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer"
+            >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
+        {/* In-Widget Language Selector (English / Sinhala / Tamil) */}
+        <div className="px-3 py-1.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between gap-1 flex-shrink-0">
+          <span className="text-[10px] font-semibold text-blue-800">Language:</span>
+          <div className="flex items-center gap-1">
+            {[
+              { code: 'en', label: 'English' },
+              { code: 'si', label: 'සිංහල' },
+              { code: 'ta', label: 'தமிழ்' }
+            ].map((item) => (
+              <button
+                key={item.code}
+                type="button"
+                onClick={() => setChatLang(item.code)}
+                disabled={isLoading}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition cursor-pointer disabled:opacity-50 ${
+                  chatLang === item.code
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Active Scan Context Indicator */}
+        {hasScanContext && (
+          <div className="px-4 py-1.5 bg-emerald-50 border-b border-emerald-100 flex items-center gap-1.5 flex-shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+            <span className="text-[10px] text-emerald-800 font-semibold truncate">
+              {ui.scanLinked}: {scanResult.prediction.diagnosis} ({scanResult.prediction.confidence}%)
+            </span>
+          </div>
+        )}
+
         {/* Messages Area */}
         <div className="flex-1 min-h-0 p-4 overflow-y-auto bg-slate-50 space-y-4">
           {messages.map((msg, idx) => (
             <div key={idx} className={`flex gap-2 ${msg.type === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-              <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${msg.type === 'user' ? 'bg-blue-100 text-blue-700' : 'bg-slate-200 text-slate-700'}`}>
-                {msg.type === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+              <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${
+                msg.type === 'user'
+                  ? 'bg-blue-100 text-blue-700'
+                  : msg.isError
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-slate-200 text-slate-700'
+              }`}>
+                {msg.type === 'user'
+                  ? <User className="w-4 h-4" />
+                  : msg.isError
+                    ? <AlertTriangle className="w-4 h-4" />
+                    : <Bot className="w-4 h-4" />}
               </div>
-              <div className={`max-w-[80%] p-3 rounded-2xl text-xs leading-relaxed ${msg.type === 'user' ? 'bg-blue-600 text-white rounded-tr-none' : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-sm'}`}>
+              <div className={`max-w-[80%] p-3 rounded-2xl text-xs leading-relaxed ${
+                msg.type === 'user'
+                  ? 'bg-blue-600 text-white rounded-tr-none'
+                  : msg.isError
+                    ? 'bg-rose-50 border border-rose-200 text-rose-900 rounded-tl-none shadow-sm'
+                    : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-sm'
+              }`}>
                 {msg.text}
               </div>
             </div>
@@ -166,9 +336,10 @@ export default function ClinicalChatbot() {
         {/* Quick Prompts */}
         {messages.length === 1 && (
           <div className="px-4 pb-2 bg-slate-50 flex flex-col gap-1.5 flex-shrink-0">
-            {quickPrompts.map((prompt, i) => (
+            {ui.quickPrompts.map((prompt, i) => (
               <button
                 key={i}
+                type="button"
                 onClick={() => handleSend(prompt)}
                 disabled={isLoading}
                 className="text-left text-[11px] bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-slate-700 p-2 rounded-lg transition cursor-pointer disabled:opacity-50"
@@ -181,16 +352,17 @@ export default function ClinicalChatbot() {
 
         {/* Disclaimer */}
         <div className="px-4 py-2 bg-rose-50 border-t border-b border-rose-100 flex items-center gap-1.5 flex-shrink-0">
-          <AlertTriangle className="w-3 h-3 text-rose-600" />
-          <span className="text-[9px] text-rose-700 font-semibold uppercase tracking-wider">Consult a certified dermatologist.</span>
+          <AlertTriangle className="w-3 h-3 text-rose-600 flex-shrink-0" />
+          <span className="text-[9px] text-rose-700 font-semibold tracking-wide">{ui.disclaimer}</span>
         </div>
 
         {/* Suggested Chips */}
         {messages.length > 1 && (
           <div className="px-3 pt-2 pb-1 bg-white flex items-center gap-2 overflow-x-auto no-scrollbar flex-shrink-0">
-            {suggestedChips.map((chip, i) => (
+            {ui.suggestedChips.map((chip, i) => (
               <button
                 key={i}
+                type="button"
                 onClick={() => handleSend(chip)}
                 disabled={isLoading}
                 className="whitespace-nowrap text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 px-2.5 py-1 rounded-full transition cursor-pointer disabled:opacity-50"
@@ -202,8 +374,11 @@ export default function ClinicalChatbot() {
         )}
 
         {/* Input Area */}
-        <form 
-          onSubmit={(e) => { e.preventDefault(); handleSend(); }}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSend();
+          }}
           className="p-3 bg-white rounded-b-2xl flex items-center gap-2 flex-shrink-0"
         >
           <input
@@ -211,12 +386,13 @@ export default function ClinicalChatbot() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={isLoading}
-            placeholder={isLoading ? "AI is typing..." : "Type a clinical question..."}
+            placeholder={isLoading ? ui.loadingPlaceholder : ui.placeholder}
             className="flex-1 bg-slate-100 border-none rounded-xl px-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition disabled:opacity-50"
           />
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             disabled={!input.trim() || isLoading}
+            aria-label="Send message"
             className="w-8 h-8 flex items-center justify-center bg-blue-600 text-white rounded-full hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex-shrink-0"
           >
             <Send className="w-3.5 h-3.5" />

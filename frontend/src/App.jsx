@@ -475,7 +475,7 @@ export default function App() {
     formData.append('localization', loc);
 
     try {
-      const res = await fetch('https://healora-clinical-ai-2.onrender.com/predict', {
+      const res = await fetch('http://127.0.0.1:8000/predict', {
         method: 'POST',
         body: formData,
       });
@@ -2089,7 +2089,7 @@ export default function App() {
       </footer>
 
       {/* Floating Clinical Chatbot */}
-      <ClinicalChatbot />
+      <ClinicalChatbot lang={lang} scanResult={result} onOpenVideo={() => setShowVideoModal(true)} />
     </div>
   );
 }

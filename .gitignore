@@ -1,5 +1,8 @@
 venv/
+.venv/
 env/
+.env
+backend/.env
 __pycache__/
 *.tflite
 *.pt

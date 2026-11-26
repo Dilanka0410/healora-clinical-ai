@@ -6,5 +6,7 @@ opencv-python-headless
 tensorflow-cpu
 pydantic
 python-multipart
+openai
+python-dotenv
 google-genai
 gdown

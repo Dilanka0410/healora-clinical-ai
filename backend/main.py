@@ -1,24 +1,51 @@
 import io
 import os
 import asyncio
+from pathlib import Path
+from typing import Optional
 import cv2
 import base64
 import numpy as np
-import keras
-import tensorflow as tf
 from PIL import Image
 from pydantic import BaseModel
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
-from google import genai
+from openai import OpenAI
+
+try:
+    import keras
+    import tensorflow as tf
+    from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
+    TF_AVAILABLE = True
+except ImportError as e:
+    keras = None
+    tf = None
+    MobileNetV2 = None
+    preprocess_input = None
+    decode_predictions = None
+    TF_AVAILABLE = False
+    print(f"⚠️ TensorFlow/Keras not installed (diagnostic /predict disabled): {e}")
+
+try:
+    from google import genai
+except ImportError:
+    genai = None
+
+# Load environment variables from backend/.env
+ENV_PATH = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=ENV_PATH, override=True)
 
 app = FastAPI(title="Healora PRO - Clinical AI Engine", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "*",
+    ],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
     allow_headers=["*"],
@@ -48,72 +75,88 @@ LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 
 # ----------------- Model Initialization -----------------
 # 1. Primary Diagnostic DenseNet Model (Bypassing quantization_config)
-try:
-    if not os.path.exists(MODEL_PATH):
-        print(f"⏳ Model not found at {MODEL_PATH}. Downloading via gdown...")
-        import gdown
-        os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
-        gdown.download(id='177BTAI4h_lUH1EKEGLLxk0ILzoUNMQMu', output=MODEL_PATH, quiet=False)
-        print("✅ Model downloaded successfully.")
-
-    print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
-    import zipfile
-    import json
-    import tempfile
-
-    def remove_quantization_config(d):
-        if isinstance(d, dict):
-            d.pop('quantization_config', None)
-            for v in d.values():
-                remove_quantization_config(v)
-        elif isinstance(d, list):
-            for item in d:
-                remove_quantization_config(item)
-
-    temp_fd, temp_path = tempfile.mkstemp(suffix=".keras")
-    os.close(temp_fd)
-
+model = None
+if TF_AVAILABLE:
     try:
-        with zipfile.ZipFile(MODEL_PATH, 'r') as zin:
-            with zipfile.ZipFile(temp_path, 'w') as zout:
-                for item in zin.infolist():
-                    if item.filename == "config.json":
-                        config_data = json.loads(zin.read(item.filename).decode('utf-8'))
-                        remove_quantization_config(config_data)
-                        zout.writestr(item.filename, json.dumps(config_data).encode('utf-8'))
-                    else:
-                        zout.writestr(item, zin.read(item.filename))
+        if not os.path.exists(MODEL_PATH):
+            print(f"⏳ Model not found at {MODEL_PATH}. Downloading via gdown...")
+            import gdown
+            os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
+            gdown.download(id='177BTAI4h_lUH1EKEGLLxk0ILzoUNMQMu', output=MODEL_PATH, quiet=False)
+            print("✅ Model downloaded successfully.")
 
-        model = keras.models.load_model(
-            temp_path,
-            compile=False,
-            safe_mode=False
-        )
-        print("✅ Diagnostic model loaded successfully.")
-    finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
-except Exception as e:
-    model = None
-    print(f"⚠️ Model load error: {e}")
+        print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
+        import zipfile
+        import json
+        import tempfile
+
+        def remove_quantization_config(d):
+            if isinstance(d, dict):
+                d.pop('quantization_config', None)
+                for v in d.values():
+                    remove_quantization_config(v)
+            elif isinstance(d, list):
+                for item in d:
+                    remove_quantization_config(item)
+
+        temp_fd, temp_path = tempfile.mkstemp(suffix=".keras")
+        os.close(temp_fd)
+
+        try:
+            with zipfile.ZipFile(MODEL_PATH, 'r') as zin:
+                with zipfile.ZipFile(temp_path, 'w') as zout:
+                    for item in zin.infolist():
+                        if item.filename == "config.json":
+                            config_data = json.loads(zin.read(item.filename).decode('utf-8'))
+                            remove_quantization_config(config_data)
+                            zout.writestr(item.filename, json.dumps(config_data).encode('utf-8'))
+                        else:
+                            zout.writestr(item, zin.read(item.filename))
+
+            model = keras.models.load_model(
+                temp_path,
+                compile=False,
+                safe_mode=False
+            )
+            print("✅ Diagnostic model loaded successfully.")
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+    except Exception as e:
+        model = None
+        print(f"⚠️ Model load error: {e}")
 
 # 2. Lightweight Zero-Training ImageNet Gatekeeper
-try:
-    print("⏳ Initializing MobileNetV2 Gatekeeper...")
-    gatekeeper_model = MobileNetV2(weights="imagenet")
-    print("✅ Gatekeeper online.")
-except Exception as e:
-    gatekeeper_model = None
-    print(f"⚠️ Gatekeeper load error: {e}")
+gatekeeper_model = None
+if TF_AVAILABLE and MobileNetV2 is not None:
+    try:
+        print("⏳ Initializing MobileNetV2 Gatekeeper...")
+        gatekeeper_model = MobileNetV2(weights="imagenet")
+        print("✅ Gatekeeper online.")
+    except Exception as e:
+        gatekeeper_model = None
+        print(f"⚠️ Gatekeeper load error: {e}")
 
-# 3. Google Gemini Client Setup
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE")
+# 3. OpenAI Clinical Chatbot Client Setup (Primary) + Optional Gemini Fallback
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 try:
-    ai_client = genai.Client(api_key=GEMINI_API_KEY)
-    print("✅ Gemini Clinical Assistant client configured.")
+    openai_client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
+    if openai_client:
+        print("✅ OpenAI Clinical Assistant client configured (gpt-4o-mini).")
+    else:
+        print("⚠️ OPENAI_API_KEY not found in backend/.env.")
 except Exception as e:
-    ai_client = None
-    print(f"⚠️ Gemini client warning: {e}")
+    openai_client = None
+    print(f"⚠️ OpenAI client warning: {e}")
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+try:
+    gemini_client = genai.Client(api_key=GEMINI_API_KEY) if (genai is not None and GEMINI_API_KEY) else None
+    if gemini_client:
+        print("✅ Gemini fallback client configured (gemini-2.5-flash).")
+except Exception as e:
+    gemini_client = None
+    print(f"⚠️ Gemini fallback client warning: {e}")
 
 
 # ----------------- Helper Functions & Guardrails -----------------
@@ -268,10 +311,11 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
 @app.get("/")
 def health_check():
     return {
-        "status": "online", 
+        "status": "online",
         "diagnostic_model_loaded": model is not None,
         "gatekeeper_loaded": gatekeeper_model is not None,
-        "gemini_active": ai_client is not None
+        "openai_active": openai_client is not None,
+        "gemini_fallback_active": gemini_client is not None,
     }
 
 
@@ -345,55 +389,130 @@ async def predict(
         return JSONResponse(status_code=500, content={"error": str(e), "detail": "Prediction failed"})
 
 
-# ----------------- Gemini Clinical Chatbot -----------------
+# ----------------- Clinical Chatbot (OpenAI gpt-4o-mini) -----------------
 class ChatRequest(BaseModel):
     message: str
     language: str = "en"
+    scan_context: Optional[str] = ""
 
-CLINICAL_SYSTEM_PROMPT = """
-You are Healora Clinical AI, an empathetic, highly specialized tele-dermatology assistant tailored for South Asian / brown skin contexts.
-Guidelines:
-1. Provide accurate, evidence-based dermatological guidance (ABCDE criteria, sun defense, Fitzpatrick IV/V phototypes).
-2. Answer naturally in the requested language (English or natural, professional Sinhala).
-3. Be concise (2-4 sentences max per response) suitable for a compact clinical widget.
-4. Strictly disclaim: Always remind the patient to consult a board-certified dermatologist for definitive diagnosis or biopsy. Never prescribe medication dosages directly.
-"""
+
+LANGUAGE_MAP = {
+    "en": "English",
+    "english": "English",
+    "si": "Sinhala",
+    "sinhala": "Sinhala",
+    "ta": "Tamil",
+    "tamil": "Tamil",
+}
+
+
+def resolve_response_language(language_code: str, user_message: str) -> str:
+    """Resolve target response language from requested code or Unicode script in message."""
+    code = (language_code or "en").strip().lower()
+    if code in ("si", "sinhala"):
+        return "Sinhala"
+    if code in ("ta", "tamil"):
+        return "Tamil"
+
+    # If UI is in English but the user writes in Sinhala or Tamil script, reply in that language
+    if any("\u0D80" <= ch <= "\u0DFF" for ch in user_message):
+        return "Sinhala"
+    if any("\u0B80" <= ch <= "\u0BFF" for ch in user_message):
+        return "Tamil"
+
+    return LANGUAGE_MAP.get(code, "English")
+
+
+def build_clinical_system_prompt(language_code: str, scan_context: Optional[str], user_message: str = "") -> str:
+    lang_name = resolve_response_language(language_code, user_message)
+    lang_instruction = (
+        f"1. Respond strictly and naturally in {lang_name}. "
+        + (
+            "Use clear, empathetic, polite Sinhala script (සිංහල); keep essential clinical terms understandable (e.g., 'බයොප්සි (Biopsy)', 'ABCDE නීතිය')."
+            if lang_name == "Sinhala"
+            else "Use clear, empathetic, polite Tamil script (தமிழ்); keep essential clinical terms understandable (e.g., 'பயாப்ஸி (Biopsy)', 'ABCDE விதி')."
+            if lang_name == "Tamil"
+            else "If the user explicitly asks to reply in Sinhala or Tamil (even in Romanized text), follow their requested language."
+        )
+    )
+    context_block = (
+        f"\nPatient's Current Dermoscopy Scan Context:\n{scan_context.strip()}\n"
+        "Incorporate these scan findings empathetically and accurately when answering."
+        if scan_context and scan_context.strip()
+        else "\nNo dermoscopy scan context is currently attached. Encourage the user to upload a dermoscopy scan in the Diagnostic Intake section for automated multimodal triaging."
+    )
+
+    return (
+        "You are Healora Clinical AI, an empathetic, concise, and accurate tele-dermatology triage assistant "
+        "tailored for South Asian / brown skin (Fitzpatrick IV/V) contexts.\n"
+        "Guidelines:\n"
+        f"{lang_instruction}\n"
+        "2. Provide accurate, evidence-based dermatological guidance (ABCDE criteria, UV sun defense, early lesion monitoring) in 2-4 concise sentences suitable for a compact clinical chat widget.\n"
+        "3. When relevant, advise the user to upload a dermoscopy scan in the Diagnostic Intake section.\n"
+        "4. Never prescribe medication dosages directly.\n"
+        "5. Mandatory Disclaimer: Always remind the user that a board-certified dermatologist evaluation and/or histopathological biopsy is required for a definitive diagnosis."
+        f"{context_block}"
+    )
+
 
 @app.post("/chat")
 async def clinical_chat(req: ChatRequest):
-    if ai_client is None:
-        return {
-            "reply": "Clinical Assistant service is offline. Please consult a board-certified dermatologist directly for urgent evaluations."
-        }
+    user_message = (req.message or "").strip()
+    if not user_message:
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
-    prompt = f"System: {CLINICAL_SYSTEM_PROMPT}\nUser Language: {req.language}\nUser: {req.message}"
-    
-    max_retries = 4
+    system_prompt = build_clinical_system_prompt(req.language, req.scan_context, user_message)
     last_error = ""
 
-    for attempt in range(max_retries):
+    # Primary: OpenAI gpt-4o-mini
+    if openai_client is not None:
         try:
-            # Run the synchronous generate_content in a thread to prevent blocking the async loop
-            response = await asyncio.to_thread(
-                ai_client.models.generate_content,
-                model="gemini-1.5-flash",
-                contents=prompt
+            completion = await asyncio.to_thread(
+                openai_client.chat.completions.create,
+                model="gpt-4o-mini",
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message},
+                ],
+                temperature=0.4,
+                max_tokens=500,
             )
-            return {"reply": response.text.strip()}
+            reply_text = (completion.choices[0].message.content or "").strip()
+            if reply_text:
+                return {"reply": reply_text}
         except Exception as e:
             last_error = str(e)
-            print(f"⚠️ Gemini chat attempt {attempt + 1} failed: {last_error}")
-            
-            # If it's a 503 high demand or quota issue, wait and retry
-            if "503" in last_error or "UNAVAILABLE" in last_error or "high demand" in last_error.lower():
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(1.5 * (2 ** attempt))  # Wait 1.5s, 3s, 6s...
-                    continue
-            
-            # If it's another error, or we ran out of retries, break out of loop
-            break
+            print(f"⚠️ OpenAI chat failed: {last_error}")
 
-    # If we get here, all retries failed
+    # Optional Fallback: Google Gemini 2.5 Flash (google-genai SDK)
+    if gemini_client is not None:
+        try:
+            fallback_prompt = f"{system_prompt}\n\nUser: {user_message}"
+            response = await asyncio.to_thread(
+                gemini_client.models.generate_content,
+                model="gemini-2.5-flash",
+                contents=fallback_prompt,
+            )
+            reply_text = (response.text or "").strip()
+            if reply_text:
+                return {"reply": reply_text}
+        except Exception as e:
+            last_error = str(e)
+            print(f"⚠️ Gemini fallback chat failed: {last_error}")
+
+    if openai_client is None and gemini_client is None:
+        return {
+            "reply": (
+                "Healora Clinical AI is currently unconfigured (missing OPENAI_API_KEY in backend/.env). "
+                "You can still upload a dermoscopy scan in the Diagnostic Intake section, and please consult "
+                "a board-certified dermatologist or undergo a biopsy for a definitive diagnosis."
+            )
+        }
+
     return {
-        "reply": f"I apologize, but the AI is experiencing unusually high demand right now. Please try your question again in a minute. (Error: {last_error})"
+        "reply": (
+            f"I apologize, but I am temporarily unable to process your request right now. "
+            f"Please consult a board-certified dermatologist or undergo a biopsy for a definitive diagnosis. "
+            f"(Error: {last_error})"
+        )
     }

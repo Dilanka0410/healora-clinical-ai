@@ -161,6 +161,27 @@ except Exception as e:
 
 
 # ----------------- Helper Functions & Guardrails -----------------
+def validate_clinical_image_quality(img_np: np.ndarray) -> None:
+    """Reject blurry or overexposed/glare-heavy dermoscopy uploads before inference."""
+    gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
+
+    # 1. Sharpness check via variance of Laplacian
+    laplacian_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    if laplacian_var < 60.0:
+        raise HTTPException(
+            status_code=400,
+            detail="Image is too blurry for accurate dermatological analysis. Please retake a clear, well-focused photo.",
+        )
+
+    # 2. Overexposure / flash glare check (>25% pixels with brightness > 245)
+    overexposed_ratio = float(np.mean(gray > 245))
+    if overexposed_ratio > 0.25:
+        raise HTTPException(
+            status_code=400,
+            detail="Excessive lighting/glare detected. Please capture the photo in soft, even lighting without direct flash.",
+        )
+
+
 def is_natural_dermoscopy_texture(img: np.ndarray) -> bool:
     """Blocks digital quote cards, flat backgrounds, and UI screenshots."""
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -331,9 +352,6 @@ async def predict(
     sex: str = Form("unknown"),
     localization: str = Form("unknown")
 ):
-    if model is None:
-        raise HTTPException(status_code=500, detail="Model not loaded on server.")
-
     try:
         contents = await image.read()
         pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
@@ -341,6 +359,12 @@ async def predict(
         # AGGRESSIVE DOWNSCALE: immediately limit image size to max 500x500 to prevent DullRazor & cv2 from causing OOM
         pil_img.thumbnail((500, 500))
         img_np = np.array(pil_img)
+
+        # Clinical Image Quality Guardrails (blur & flash glare) before DenseNet-121 inference
+        validate_clinical_image_quality(img_np)
+
+        if model is None:
+            raise HTTPException(status_code=500, detail="Model not loaded on server.")
 
         clean_img = apply_dull_razor(img_np)
         resized = cv2.resize(clean_img, (224, 224))
@@ -371,19 +395,28 @@ async def predict(
             })
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
+        is_uncertain = confidence < 65.0
         is_inconclusive = confidence < 40.0
+        risk_level = (
+            "Inconclusive — Specialist Review Recommended"
+            if is_uncertain
+            else CLASS_INFO[pred_code]['risk']
+        )
 
         return {
             "prediction": {
                 "code": "unc" if is_inconclusive else pred_code,
                 "diagnosis": "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name'],
-                "risk_level": "Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['risk'],
+                "risk_level": risk_level,
                 "confidence": round(confidence, 2),
-                "is_inconclusive": is_inconclusive
+                "is_uncertain": is_uncertain,
+                "is_inconclusive": is_inconclusive,
             },
             "class_probabilities": breakdown,
             "heatmap_overlay": gradcam_overlay
         }
+    except HTTPException:
+        raise
     except Exception as e:
         import traceback
         traceback.print_exc()

@@ -286,6 +286,7 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
+  const [qualityWarning, setQualityWarning] = useState(null);
 
   // Live Camera & Video Modal States
   const [showCameraModal, setShowCameraModal] = useState(false);
@@ -425,6 +426,7 @@ export default function App() {
       setPreview(URL.createObjectURL(capturedFile));
       setResult(null);
       setError(null);
+      setQualityWarning(null);
       stopCamera();
     }, 'image/jpeg', 0.95);
   };
@@ -443,6 +445,7 @@ export default function App() {
       setPreview(URL.createObjectURL(selected));
       setResult(null);
       setError(null);
+      setQualityWarning(null);
     }
   };
 
@@ -467,6 +470,7 @@ export default function App() {
 
     setLoading(true);
     setError(null);
+    setQualityWarning(null);
 
     const formData = new FormData();
     formData.append('image', file);
@@ -482,7 +486,17 @@ export default function App() {
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.detail || "Diagnostic engine returned an error.");
+        const detail = data?.detail || data?.error || "Diagnostic engine returned an error.";
+        setResult(null);
+        if (/blurry|well-focused/i.test(detail)) {
+          setQualityWarning({ type: 'blur', message: detail });
+          return;
+        }
+        if (/glare|excessive lighting|flash|overexpos/i.test(detail)) {
+          setQualityWarning({ type: 'glare', message: detail });
+          return;
+        }
+        throw new Error(detail);
       }
       setResult(data);
 
@@ -773,30 +787,37 @@ export default function App() {
       }[lang]
     };
     if (risk.includes('Inconclusive')) return {
-      badge: 'bg-slate-100 text-slate-700 border-slate-300',
-      fill: 'from-slate-400 to-slate-500',
-      ring: 'stroke-slate-500',
-      containerClass: 'border-slate-300 bg-white shadow-lg shadow-slate-900/5',
-      impressionClass: 'bg-slate-50 border-slate-200 text-slate-900',
-      label: { en: 'Inconclusive', si: 'අපැහැදිලි', ta: 'முடிவில்லாதது' },
-      icon: <AlertCircle className="w-5 h-5 text-slate-600" />,
+      badge: 'bg-amber-100 text-amber-800 border-amber-300',
+      fill: 'from-amber-400 to-yellow-500',
+      ring: 'stroke-amber-500',
+      containerClass: 'border-amber-400 bg-amber-50/40 shadow-lg shadow-amber-900/5',
+      impressionClass: 'bg-amber-100/80 border-amber-300 text-amber-950',
+      label: {
+        en: 'Inconclusive — Specialist Review Recommended',
+        si: 'අවිනිශ්චිතයි — විශේෂඥ වෛද්‍ය පරීක්ෂාවක් නිර්දේශ කෙරේ',
+        ta: 'முடிவற்றது — நிபுணர் பரிசோதனை பரிந்துரைக்கப்படுகிறது'
+      },
+      icon: <AlertTriangle className="w-5 h-5 text-amber-600" />,
       impression: {
-        en: "Diagnostic Ambiguity. The AI confidence is below the diagnostic threshold for a definitive triage.",
-        si: "අපැහැදිලි තත්ත්වයක්: රෝග විනිශ්චය සඳහා AI පද්ධතියට ප්‍රමාණවත් නිරවද්‍යතාවයක් නොමැත.",
-        ta: "நோயறிதல் தெளிவின்மை: AI அமைப்பால் இதை தெளிவாக கண்டறிய முடியவில்லை."
+        en: "Confidence below the 65% clinical safety threshold. In-person dermoscopy by a board-certified dermatologist is strongly advised.",
+        si: "විශ්වාසනීයත්වය 65% ආරක්ෂිත සීමාවට වඩා අඩුය. විශේෂඥ චර්ම රෝග වෛද්‍යවරයෙකු ලවා සජීවී පරීක්ෂාවක් (Dermoscopy) සිදුකර ගැනීම තරයේ නිර්දේශ කෙරේ.",
+        ta: "நம்பகத்தன்மை 65% பாதுகாப்பு வரம்பிற்கு கீழே உள்ளது. தோல் மருத்துவ நிபுணரிடம் நேரடி டெர்மோஸ்கோபி (Dermoscopy) பரிசோதனை செய்யுமாறு வலியுறுத்தப்படுகிறது."
       }[lang],
       advice: {
         en: [
-          "Image Quality Check: Re-capture with better lighting and closer focus.",
-          "Specialist Consultation: We strongly recommend having this evaluated by a professional."
+          "In-Person Specialist Dermoscopy: Book an appointment with a board-certified dermatologist for physical dermoscopic evaluation.",
+          "Image Quality Check: If re-uploading, capture a sharp, close-up lesion photo in soft, even natural lighting without flash glare.",
+          "Monitor ABCDE Changes: Watch for Asymmetry, irregular Borders, Color variation, Diameter >6mm, or Evolution over time."
         ],
         si: [
-          "පැහැදිලි ඡායාරූපයක්: ආලෝකය හොඳින් ඇතිව නැවත ඡායාරූපයක් ලබාගෙන පරීක්ෂා කරන්න.",
-          "වෛද්‍ය උපදෙස්: කරුණාකර විශේෂඥ වෛද්‍යවරයෙකු හමුවන්න."
+          "විශේෂඥ පරීක්ෂාව: ස්ථිර රෝග විනිශ්චය සඳහා චර්ම රෝග විශේෂඥ වෛද්‍යවරයකු හමුවී සජීවී පරීක්ෂාවක් සිදුකරන්න.",
+          "පැහැදිලි ඡායාරූපයක්: නැවත පරීක්ෂා කරන්නේ නම්, flash ආලෝකය නොමැතිව පැහැදිලි, නාභිගත (focused) ඡායාරූපයක් ගන්න.",
+          "ABCDE නිරීක්ෂණය: ලපයේ හැඩය, දාර, වර්ණය හෝ ප්‍රමාණය වෙනස් වේදැයි විමසිලිමත් වන්න."
         ],
         ta: [
-          "படத்தின் தரம்: நல்ல வெளிச்சத்துடன் மீண்டும் புகைப்படம் எடுக்கவும்.",
-          "மருத்துவ ஆலோசனை: மருத்துவ நிபுணரை அணுகுமாறு பரிந்துரைக்கிறோம்."
+          "நிபுணர் பரிசோதனை: உறுதியான நோயறிதலுக்கு தோல் மருத்துவ நிபுணரை நேரடியாக அணுகி பரிசோதனை செய்யவும்.",
+          "படத்தின் தரம்: மீண்டும் பதிவேற்றினால், ஃப்ளாஷ் ஒளி இல்லாமல் தெளிவான வெளிச்சத்தில் புகைப்படம் எடுக்கவும்.",
+          "ABCDE கண்காணிப்பு: வடிவம், விளிம்புகள், நிறம் அல்லது அளவில் மாற்றம் உள்ளதா என கவனிக்கவும்."
         ]
       }[lang]
     };
@@ -1113,6 +1134,55 @@ export default function App() {
 
       {/* Main Diagnostic Workspace */}
       <main id="diagnostics" className="max-w-6xl mx-auto px-6 py-12 space-y-8">
+        {qualityWarning && (
+          <div className="no-print p-4 sm:p-5 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-2xl flex items-start justify-between gap-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-amber-100 rounded-xl border border-amber-300 flex-shrink-0">
+                {qualityWarning.type === 'glare'
+                  ? <Sun className="w-5 h-5 text-amber-700" />
+                  : <AlertTriangle className="w-5 h-5 text-amber-700" />}
+              </div>
+              <div className="space-y-1 text-sm">
+                <p className="font-bold text-amber-900">
+                  {qualityWarning.type === 'glare'
+                    ? (lang === 'si'
+                        ? 'ඡායාරූපයේ ගුණාත්මක අවවාදය: අධික ආලෝකය / Flash දිලිසීම හඳුනාගෙන ඇත'
+                        : lang === 'ta'
+                        ? 'படத்தின் தர எச்சரிக்கை: அதிக ஒளி / ஃப்ளாஷ் பிரதிபலிப்பு கண்டறியப்பட்டது'
+                        : 'Image Quality Guardrail: Excessive Flash / Glare Detected')
+                    : (lang === 'si'
+                        ? 'ඡායාරූපයේ ගුණාත්මක අවවාදය: ඡායාරූපය බොඳ වී ඇත (Blurry)'
+                        : lang === 'ta'
+                        ? 'படத்தின் தர எச்சரிக்கை: புகைப்படம் மங்கலாக உள்ளது'
+                        : 'Image Quality Guardrail: Blurry Photo Detected')}
+                </p>
+                <p className="text-amber-900 font-medium">{qualityWarning.message}</p>
+                <p className="text-xs text-amber-800">
+                  {qualityWarning.type === 'glare'
+                    ? (lang === 'si'
+                        ? 'උපදෙස්: කැමරා Flash අක්‍රිය කර, සමතුලිත ස්වභාවික ආලෝකය යටතේ නැවත ඡායාරූපයක් ගන්න.'
+                        : lang === 'ta'
+                        ? 'குறிப்பு: கேமரா ஃப்ளாஷை அணைத்து, மென்மையான இயற்கை வெளிச்சத்தில் மீண்டும் புகைப்படம் எடுக்கவும்.'
+                        : 'Tip: Turn off camera flash and capture the lesion under soft, indirect daylight.')
+                    : (lang === 'si'
+                        ? 'උපදෙස්: කැමරාව සෙ.මී. 10-15ක් දුරින් ස්ථාවරව තබා, ලපය මත focus කර නැවත ඡායාරූපයක් ගන්න.'
+                        : lang === 'ta'
+                        ? 'குறிப்பு: கேமராவை 10-15 செ.மீ தூரத்தில் நிலையாகப் பிடித்து, சரியாக focus செய்து மீண்டும் எடுக்கவும்.'
+                        : 'Tip: Hold the camera steady 10–15 cm from the lesion and tap to lock sharp focus before capturing.')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQualityWarning(null)}
+              aria-label="Dismiss image quality warning"
+              className="p-1 text-amber-700 hover:text-amber-950 hover:bg-amber-100 rounded-lg transition cursor-pointer flex-shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {error && (
           <div className="no-print p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl flex items-center gap-3 text-sm">
             <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-600" />
@@ -1156,6 +1226,7 @@ export default function App() {
                             setPreview(DERM_SAMPLE_IMG);
                             setResult(null);
                             setError(null);
+                            setQualityWarning(null);
                           });
                       }}
                       className="text-[11px] text-slate-500 hover:text-slate-700 transition underline cursor-pointer font-medium"
@@ -1240,6 +1311,13 @@ export default function App() {
                 </select>
               </div>
 
+              {qualityWarning && (
+                <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl flex items-center gap-2.5 text-xs font-medium">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0" />
+                  <span>{qualityWarning.message}</span>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={loading || !file}
@@ -1263,7 +1341,14 @@ export default function App() {
           {/* Diagnostic Report Section */}
           <div className="space-y-6">
             {result ? (
-              <div id="printable-medical-report" className="space-y-6 bg-white border border-slate-200/80 shadow-sm rounded-2xl p-6">
+              <div
+                id="printable-medical-report"
+                className={`space-y-6 rounded-2xl p-6 shadow-sm ${
+                  result.prediction.is_uncertain
+                    ? 'bg-amber-50/40 border-2 border-amber-400'
+                    : 'bg-white border border-slate-200/80'
+                }`}
+              >
                 
                 {/* Confidence warning handled by primary inconclusive state */}
 
@@ -1319,69 +1404,78 @@ export default function App() {
                 </div>
 
                 <div className="space-y-6">
-                  {result.prediction.is_inconclusive ? (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-rose-50 border border-rose-200 rounded-2xl">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-rose-700">Diagnosis Status</span>
-                        </div>
-                        <h3 className="text-2xl sm:text-3xl font-black text-rose-900 tracking-tight">
-                          Uncertain / Inconclusive
-                        </h3>
-                        <p className="text-sm text-rose-800 font-medium">
-                          The confidence score is below the safe diagnostic threshold (40%). We cannot provide a reliable diagnosis.
+                  {result.prediction.is_uncertain && (
+                    <div className="p-4 sm:p-5 bg-amber-100 border-2 border-amber-400 rounded-2xl flex items-start gap-3 text-amber-950 shadow-xs">
+                      <AlertTriangle className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-xs sm:text-sm">
+                        <p className="font-extrabold uppercase tracking-wide text-amber-900">
+                          {lang === 'si'
+                            ? 'සායනික ආරක්ෂණ දැනුම්දීම: විශේෂඥ වෛද්‍ය පරීක්ෂාවක් නිර්දේශ කෙරේ'
+                            : lang === 'ta'
+                            ? 'மருத்துவ பாதுகாப்பு அறிவிப்பு: நிபுணர் பரிசோதனை பரிந்துரைக்கப்படுகிறது'
+                            : 'Clinical Safety Notice — In-Person Specialist Dermoscopy Recommended'}
                         </p>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <div className="p-4 bg-white/60 rounded-full">
-                          <AlertTriangle className="w-12 h-12 text-rose-500" />
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 bg-slate-50 border border-slate-100 rounded-2xl">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{t.primaryClass}</span>
-                          <span className="text-xs px-2 py-0.5 rounded bg-white text-blue-700 font-mono border border-slate-200 font-semibold">
-                            {result.prediction.code}
-                          </span>
-                        </div>
-                        <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                          {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis)}
-                        </h3>
-                        <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${getRiskMeta(result.prediction.risk_level).badge}`}>
-                          {getRiskMeta(result.prediction.risk_level).icon}
-                          {getRiskMeta(result.prediction.risk_level).label[lang]}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-4">
-                        <div className="relative w-24 h-24 flex items-center justify-center">
-                          <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                            <path
-                              className="stroke-slate-200"
-                              strokeWidth="3.2"
-                              fill="none"
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                            <path
-                              className={`${getRiskMeta(result.prediction.risk_level).ring} transition-all duration-1000`}
-                              strokeDasharray={`${result.prediction.confidence}, 100`}
-                              strokeWidth="3.2"
-                              strokeLinecap="round"
-                              fill="none"
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                          </svg>
-                          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                            <span className="text-lg font-black text-slate-900 leading-none">{result.prediction.confidence}%</span>
-                            <span className="text-[9px] text-slate-400 font-semibold mt-0.5 uppercase">{t.matchScore}</span>
-                          </div>
-                        </div>
+                        <p className="font-medium text-amber-900">
+                          {lang === 'si'
+                            ? `AI විශ්වාසනීයත්වය (${result.prediction.confidence}%) 65% ආරක්ෂිත සීමාවට වඩා අඩු බැවින් මෙම ප්‍රතිඵලය අවිනිශ්චිත ලෙස සලකනු ලැබේ. නිවැරදි රෝග විනිශ්චය සඳහා චර්ම රෝග විශේෂඥ වෛද්‍යවරයෙකු ලවා සජීවී Dermoscopy පරීක්ෂාවක් සිදුකර ගන්න.`
+                            : lang === 'ta'
+                            ? `AI நம்பகத்தன்மை (${result.prediction.confidence}%) 65% பாதுகாப்பு வரம்பிற்கு கீழே உள்ளதால் இந்த முடிவு முடிவற்றதாகக் கருதப்படுகிறது. உறுதியான நோயறிதலுக்கு தோல் மருத்துவ நிபுணரிடம் நேரடி டெர்மோஸ்கோபி (Dermoscopy) பரிசோதனை செய்யுமாறு அறிவுறுத்தப்படுகிறது.`
+                            : `Model confidence (${result.prediction.confidence}%) is below the 65% clinical safety threshold. Please schedule an in-person dermoscopy evaluation with a board-certified dermatologist before drawing any diagnostic conclusions.`}
+                        </p>
                       </div>
                     </div>
                   )}
+
+                  <div
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 rounded-2xl border ${
+                      result.prediction.is_uncertain
+                        ? 'bg-amber-50 border-amber-300'
+                        : 'bg-slate-50 border-slate-100'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[11px] font-bold uppercase tracking-wider ${result.prediction.is_uncertain ? 'text-amber-800' : 'text-slate-500'}`}>
+                          {t.primaryClass}
+                        </span>
+                        <span className="text-xs px-2 py-0.5 rounded bg-white text-blue-700 font-mono border border-slate-200 font-semibold">
+                          {result.prediction.code}
+                        </span>
+                      </div>
+                      <h3 className={`text-2xl sm:text-3xl font-black tracking-tight ${result.prediction.is_uncertain ? 'text-amber-950' : 'text-slate-900'}`}>
+                        {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis)}
+                      </h3>
+                      <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${getRiskMeta(result.prediction.risk_level).badge}`}>
+                        {getRiskMeta(result.prediction.risk_level).icon}
+                        {getRiskMeta(result.prediction.risk_level).label[lang]}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4">
+                      <div className="relative w-24 h-24 flex items-center justify-center">
+                        <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                          <path
+                            className={result.prediction.is_uncertain ? 'stroke-amber-200' : 'stroke-slate-200'}
+                            strokeWidth="3.2"
+                            fill="none"
+                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          />
+                          <path
+                            className={`${getRiskMeta(result.prediction.risk_level).ring} transition-all duration-1000`}
+                            strokeDasharray={`${result.prediction.confidence}, 100`}
+                            strokeWidth="3.2"
+                            strokeLinecap="round"
+                            fill="none"
+                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          />
+                        </svg>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                          <span className="text-lg font-black text-slate-900 leading-none">{result.prediction.confidence}%</span>
+                          <span className="text-[9px] text-slate-500 font-semibold mt-0.5 uppercase">{t.matchScore}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
                   {result.heatmap_overlay && (
                     <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">
@@ -1429,41 +1523,31 @@ export default function App() {
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-blue-600" /> {t.diffSpectrum}
                     </h4>
-                    {result.prediction.is_inconclusive ? (
-                      <div className="p-4 rounded-xl bg-slate-100 border border-slate-200/60 text-center">
-                        <p className="text-xs font-semibold text-slate-500">
-                          {lang === 'en' && 'Probability distribution withheld due to inconclusive reading'}
-                          {lang === 'si' && 'රෝග විනිශ්චය අපැහැදිලි බැවින් සම්භාවිතා ප්‍රතිශතයන් පෙන්විය නොහැක'}
-                          {lang === 'ta' && 'முடிவில்லாத வாசிப்பு காரணமாக நிகழ்தகவு பரவல் நிறுத்தி வைக்கப்பட்டுள்ளது'}
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {result.class_probabilities.map((item) => {
-                          const isTop = item.code === result.prediction.code;
-                          return (
-                            <div key={item.code} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 space-y-1">
-                              <div className="flex justify-between items-center text-xs">
-                                <span className={`font-semibold ${isTop ? 'text-blue-700' : 'text-slate-700'}`}>
-                                  {getLocalizedDisease(item.code, item.label)} <span className="text-slate-400 font-mono text-[10px]">({item.code})</span>
-                                </span>
-                                <span className={`font-bold ${isTop ? 'text-blue-600' : 'text-slate-500'}`}>
-                                  {item.probability}%
-                                </span>
-                              </div>
-                              <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                                <div 
-                                  className={`h-full rounded-full bg-gradient-to-r ${
-                                    isTop ? getRiskMeta(item.risk).fill : 'from-slate-400 to-slate-500'
-                                  }`}
-                                  style={{ width: `${item.probability}%` }}
-                                />
-                              </div>
+                    <div className="space-y-2">
+                      {result.class_probabilities.map((item) => {
+                        const isTop = item.code === result.prediction.code;
+                        return (
+                          <div key={item.code} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 space-y-1">
+                            <div className="flex justify-between items-center text-xs">
+                              <span className={`font-semibold ${isTop ? 'text-blue-700' : 'text-slate-700'}`}>
+                                {getLocalizedDisease(item.code, item.label)} <span className="text-slate-400 font-mono text-[10px]">({item.code})</span>
+                              </span>
+                              <span className={`font-bold ${isTop ? 'text-blue-600' : 'text-slate-500'}`}>
+                                {item.probability}%
+                              </span>
                             </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                            <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                              <div 
+                                className={`h-full rounded-full bg-gradient-to-r ${
+                                  isTop ? getRiskMeta(item.risk).fill : 'from-slate-400 to-slate-500'
+                                }`}
+                                style={{ width: `${item.probability}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
 

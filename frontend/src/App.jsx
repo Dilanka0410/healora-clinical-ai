@@ -1,14 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { jsPDF } from 'jspdf';
 import { 
   Upload, AlertCircle, ShieldAlert, Sparkles, 
   RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
   Activity, Stethoscope, AlertTriangle,
-  Download, Scan, Layers, User, MapPin,
+  Download, FileText, Scan, Layers, User, MapPin, Lock, ClipboardCheck,
   Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play, LogOut, MessageCircle
 } from 'lucide-react';
 import ClinicalChatbot from './ClinicalChatbot';
 import AnatomicalSkinMap from './AnatomicalSkinMap';
 import ClinicalReferralNetwork from './ClinicalReferralNetwork';
+import ClinicFinder from './ClinicFinder';
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
 const HERO_IMG = "https://i.pinimg.com/736x/6a/fd/8f/6afd8fe62c3a7c2a0014d894d3ced264.jpg";
 const DERM_SAMPLE_IMG = "https://i.pinimg.com/736x/3d/3f/15/3d3f152ae500a65d56f2c835548c21fd.jpg";
@@ -345,6 +347,8 @@ export default function App() {
   const [showSymptoms, setShowSymptoms] = useState(true);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
+  const [scanMeta, setScanMeta] = useState(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [error, setError] = useState(null);
   const [qualityWarning, setQualityWarning] = useState(null);
 
@@ -366,6 +370,14 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+
+  // Clinician Second-Opinion Review States
+  const [clinicianMode, setClinicianMode] = useState(false);
+  const [showClinicianDrawer, setShowClinicianDrawer] = useState(false);
+  const [clinicianStatus, setClinicianStatus] = useState('AI Screening Confirmed');
+  const [clinicianNotes, setClinicianNotes] = useState('');
+  const [clinicianReviewer, setClinicianReviewer] = useState('');
+  const [clinicianSaved, setClinicianSaved] = useState(false);
 
   useEffect(() => {
     const session = localStorage.getItem('healora_session');
@@ -568,6 +580,9 @@ export default function App() {
         }
         throw new Error(detail);
       }
+      const scanTimestamp = new Date().toLocaleString();
+      const uniqueRefId = `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      setScanMeta({ refId: uniqueRefId, timestamp: scanTimestamp });
       setResult(data);
 
       if (!data.prediction.is_inconclusive) {
@@ -605,6 +620,280 @@ export default function App() {
   const clearHistory = () => {
     localStorage.removeItem('healora_patient_history');
     setHistoryList([]);
+  };
+
+  const loadImageForPdf = (src) =>
+    new Promise((resolve) => {
+      if (!src) return resolve(null);
+      const img = new Image();
+      if (!src.startsWith('data:') && !src.startsWith('blob:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || 224;
+          canvas.height = img.naturalHeight || 224;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          resolve(canvas.toDataURL('image/jpeg', 0.92));
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+
+  const handleDownloadReferralPdf = async () => {
+    if (!result || isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+
+    try {
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = 210;
+      const margin = 14;
+      const contentW = pageW - margin * 2;
+      const refId = scanMeta?.refId || `${patientId}-${Date.now().toString().slice(-4)}`;
+      const timestamp = scanMeta?.timestamp || new Date().toLocaleString();
+
+      // Header Banner
+      doc.setFillColor(30, 58, 138);
+      doc.rect(0, 0, pageW, 27, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text('Healora PRO Clinical Triage Summary', margin, 11.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.text('Multimodal Dermoscopic AI Decision-Support & Specialist Referral Report', margin, 17.5);
+      doc.setFontSize(8);
+      doc.text(`Scan Ref ID: ${refId}`, pageW - margin, 11.5, { align: 'right' });
+      doc.text(`Timestamp: ${timestamp}`, pageW - margin, 17.5, { align: 'right' });
+
+      let y = 33;
+
+      // Section 1: Patient Metadata & ABCDE Symptom Flags
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(margin, y, contentW, 30, 2, 2, 'FD');
+
+      doc.setTextColor(30, 41, 59);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.text('1. PATIENT METADATA & ABCDE SYMPTOM INTAKE', margin + 3.5, y + 6);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      const locLabel = LOCALIZATIONS.find((item) => item.value === loc)?.en || loc;
+      const sexLabel = sex === 'male' ? 'Male' : sex === 'female' ? 'Female' : 'Unknown';
+      doc.text(`Patient ID: ${patientId}`, margin + 3.5, y + 12.5);
+      doc.text(`Age: ${age} yrs`, margin + 3.5, y + 18);
+      doc.text(`Biological Sex: ${sexLabel}`, margin + 3.5, y + 23.5);
+      doc.text(`Anatomical Site: ${locLabel}`, margin + 52, y + 12.5);
+      doc.text(`Symptom Duration: ${duration}`, margin + 52, y + 18);
+
+      const midX = margin + 108;
+      doc.setFont('helvetica', 'bold');
+      doc.text('ABCDE Symptom Flags:', midX, y + 12.5);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`• Rapidly Evolving (Size/Shape/Color): ${isEvolving ? 'YES' : 'No'}`, midX, y + 18);
+      doc.text(`• Bleeding / Oozing / Crusting: ${isBleeding ? 'YES' : 'No'}`, midX, y + 23.5);
+      doc.text(`• Persistent Itching / Pain: ${isItchy ? 'YES' : 'No'}`, midX, y + 28.5);
+
+      y += 34;
+
+      // Optional Red Flag Escalation Strip
+      if (Array.isArray(result.clinical_red_flags) && result.clinical_red_flags.length > 0) {
+        const isEsc = Boolean(result.prediction.symptom_escalated);
+        doc.setFillColor(isEsc ? 254 : 255, isEsc ? 242 : 251, isEsc ? 242 : 235);
+        doc.setDrawColor(isEsc ? 248 : 251, isEsc ? 113 : 191, isEsc ? 113 : 36);
+        const flagText = result.clinical_red_flags.join(' | ');
+        const wrappedFlags = doc.splitTextToSize(`Clinical Red Flags: ${flagText}`, contentW - 7);
+        const boxH = Math.max(10, wrappedFlags.length * 4 + 4);
+        doc.roundedRect(margin, y, contentW, boxH, 1.5, 1.5, 'FD');
+        doc.setTextColor(isEsc ? 153 : 146, isEsc ? 27 : 64, isEsc ? 27 : 14);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.8);
+        doc.text(wrappedFlags, margin + 3.5, y + 5);
+        y += boxH + 4;
+      }
+
+      // Section 2: AI Diagnostic Assessment
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(margin, y, contentW, 56, 2, 2, 'FD');
+
+      doc.setTextColor(30, 41, 59);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.text('2. AI DIAGNOSTIC ASSESSMENT (DenseNet-121 Multimodal)', margin + 3.5, y + 6);
+
+      const riskStr = result.prediction.risk_level || '';
+      if (/Critical|High/i.test(riskStr)) {
+        doc.setTextColor(185, 28, 28);
+      } else if (/Moderate|Inconclusive/i.test(riskStr)) {
+        doc.setTextColor(180, 83, 9);
+      } else {
+        doc.setTextColor(4, 120, 87);
+      }
+
+      doc.setFontSize(11);
+      doc.text(
+        `Predicted Class: ${result.prediction.diagnosis} (${result.prediction.code.toUpperCase()})`,
+        margin + 3.5,
+        y + 13
+      );
+      doc.setFontSize(9);
+      doc.text(`Risk Stratification Tier: ${riskStr}`, margin + 3.5, y + 18.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(`Model Confidence Score: ${result.prediction.confidence}%`, pageW - margin - 3.5, y + 13, {
+        align: 'right'
+      });
+
+      // Class Probability Breakdown
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Differential Class Probability Breakdown:', margin + 3.5, y + 24.5);
+
+      const probs = Array.isArray(result.class_probabilities) ? result.class_probabilities.slice(0, 7) : [];
+      probs.forEach((item, idx) => {
+        const rowY = y + 29 + idx * 3.8;
+        doc.setFont('helvetica', idx === 0 ? 'bold' : 'normal');
+        doc.setFontSize(7.6);
+        doc.setTextColor(30, 41, 59);
+        doc.text(`${item.label} (${item.code})`, margin + 4, rowY);
+
+        const barX = margin + 68;
+        const barW = 90;
+        doc.setFillColor(226, 232, 240);
+        doc.rect(barX, rowY - 2.3, barW, 2.2, 'F');
+        doc.setFillColor(idx === 0 ? 37 : 100, idx === 0 ? 99 : 116, idx === 0 ? 235 : 139);
+        doc.rect(barX, rowY - 2.3, Math.max(0.8, (barW * Number(item.probability || 0)) / 100), 2.2, 'F');
+
+        doc.text(`${item.probability}%`, pageW - margin - 4, rowY, { align: 'right' });
+      });
+
+      y += 60;
+
+      // Section 3: Visual Evidence (Side-by-Side Original + Grad-CAM Heatmap)
+      const hasClinicianAddendum = clinicianSaved || Boolean(clinicianNotes.trim());
+      const visualBoxH = hasClinicianAddendum ? 56 : 66;
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.roundedRect(margin, y, contentW, visualBoxH, 2, 2, 'FD');
+
+      doc.setTextColor(30, 41, 59);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.text('3. VISUAL EVIDENCE (DERMOSCOPY & EXPLAINABLE AI)', margin + 3.5, y + 6);
+
+      const [origDataUrl, heatmapDataUrl] = await Promise.all([
+        loadImageForPdf(preview),
+        loadImageForPdf(result.heatmap_overlay)
+      ]);
+
+      const imgBoxW = hasClinicianAddendum ? 58 : 68;
+      const imgBoxH = hasClinicianAddendum ? 39 : 48;
+      const leftImgX = margin + 12;
+      const rightImgX = pageW - margin - 12 - imgBoxW;
+      const imgTopY = y + 9.5;
+
+      // Original Dermoscopic Image
+      doc.setDrawColor(203, 213, 225);
+      doc.setFillColor(255, 255, 255);
+      doc.rect(leftImgX, imgTopY, imgBoxW, imgBoxH, 'FD');
+      if (origDataUrl) {
+        doc.addImage(origDataUrl, 'JPEG', leftImgX + 1, imgTopY + 1, imgBoxW - 2, imgBoxH - 2);
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text('Original lesion image unavailable', leftImgX + imgBoxW / 2, imgTopY + imgBoxH / 2, {
+          align: 'center'
+        });
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(51, 65, 85);
+      doc.text('Original Dermoscopic / Clinical Image', leftImgX + imgBoxW / 2, imgTopY + imgBoxH + 4.2, {
+        align: 'center'
+      });
+
+      // Grad-CAM Heatmap
+      doc.setDrawColor(147, 197, 253);
+      doc.setFillColor(255, 255, 255);
+      doc.rect(rightImgX, imgTopY, imgBoxW, imgBoxH, 'FD');
+      if (heatmapDataUrl) {
+        doc.addImage(heatmapDataUrl, 'JPEG', rightImgX + 1, imgTopY + 1, imgBoxW - 2, imgBoxH - 2);
+      } else {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        const noteLines = doc.splitTextToSize(
+          'Grad-CAM attention overlay not attached for this scan (server memory-optimized mode).',
+          imgBoxW - 8
+        );
+        doc.text(noteLines, rightImgX + imgBoxW / 2, imgTopY + imgBoxH / 2 - 2, { align: 'center' });
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(29, 78, 216);
+      doc.text('Grad-CAM Explainable AI Heatmap', rightImgX + imgBoxW / 2, imgTopY + imgBoxH + 4.2, {
+        align: 'center'
+      });
+
+      y += visualBoxH + 4;
+
+      // Section 4 (Optional): Clinician Second-Opinion Review Addendum
+      if (hasClinicianAddendum && y < 248) {
+        const reviewerName = (clinicianReviewer || currentUser?.name || 'Consultant Dermatologist').trim();
+        const noteBody = clinicianNotes.trim() || 'No additional narrative notes entered.';
+        const wrappedClinNotes = doc.splitTextToSize(`Physician Notes: ${noteBody}`, contentW - 7).slice(0, 4);
+        const clinBoxH = Math.min(256 - y, 16 + wrappedClinNotes.length * 3.8);
+        doc.setFillColor(239, 246, 255);
+        doc.setDrawColor(147, 197, 253);
+        doc.roundedRect(margin, y, contentW, clinBoxH, 2, 2, 'FD');
+
+        doc.setTextColor(30, 58, 138);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.text('4. CLINICIAN SECOND-OPINION REVIEW', margin + 3.5, y + 5.5);
+        doc.setFontSize(8);
+        doc.text(`Status: ${clinicianStatus}  |  Reviewed By: ${reviewerName}`, margin + 3.5, y + 10.5);
+
+        doc.setTextColor(30, 41, 59);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.8);
+        doc.text(wrappedClinNotes, margin + 3.5, y + 15);
+      }
+
+      // Section 4: Medical Disclaimer (anchored neatly at bottom of Page 1)
+      const discY = 260;
+      doc.setFillColor(254, 242, 242);
+      doc.setDrawColor(252, 165, 165);
+      doc.roundedRect(margin, discY, contentW, 24, 2, 2, 'FD');
+      doc.setTextColor(153, 27, 27);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.text('MEDICAL DISCLAIMER', margin + 3.5, discY + 5.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      const discLines = doc.splitTextToSize(
+        'This Healora PRO report is generated by an AI-assisted clinical triage screening tool and is intended solely for decision-support and referral prioritization. It does NOT represent a definitive diagnosis. A physical dermoscopic examination by a board-certified dermatologist and/or histopathological biopsy confirmation is required before initiating any clinical treatment.',
+        contentW - 7
+      );
+      doc.text(discLines, margin + 3.5, discY + 10.5);
+
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+      doc.text(`Healora PRO Clinical AI Engine • Page 1 of 1 • Ref: ${refId}`, pageW / 2, 290, { align: 'center' });
+
+      doc.save(`Healora_Clinical_Referral_${refId}.pdf`);
+    } finally {
+      setIsGeneratingPdf(false);
+    }
   };
 
   const openEvolutionVisualizer = () => {
@@ -1079,7 +1368,25 @@ export default function App() {
             </div>
 
             {/* User Session UI */}
-            <div className="flex items-center gap-5 border-l border-white/20 pl-5">
+            <div className="flex items-center gap-3 border-l border-white/20 pl-4">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !clinicianMode;
+                  setClinicianMode(next);
+                  if (next) setShowClinicianDrawer(true);
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer text-xs font-bold border ${
+                  clinicianMode
+                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50 shadow-xs'
+                    : 'text-blue-100 border-white/20 hover:text-white hover:bg-white/10'
+                }`}
+                title="Toggle Clinician Second-Opinion Review Mode"
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                <span className="hidden xl:inline">Clinician Review Mode</span>
+              </button>
+
               <button
                 onClick={() => setShowHistoryDrawer(true)}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-blue-100 hover:text-white hover:bg-white/10 transition cursor-pointer text-sm font-medium"
@@ -1384,9 +1691,20 @@ export default function App() {
                   <input 
                     type="file" 
                     accept="image/*" 
+                    capture="environment"
                     onChange={handleImageChange}
                     className="absolute inset-0 opacity-0 cursor-pointer" 
                   />
+                </div>
+
+                {/* Zero-Retention Clinical Privacy Banner */}
+                <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-2.5 text-xs text-emerald-950">
+                  <div className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700 flex-shrink-0 mt-0.5">
+                    <Lock className="w-3.5 h-3.5" />
+                  </div>
+                  <p className="leading-relaxed font-medium">
+                    <span className="font-bold text-emerald-900">Zero-Retention Clinical Privacy:</span> Uploaded skin images are processed strictly in volatile memory for real-time AI inference and are never permanently stored on external servers.
+                  </p>
                 </div>
               </div>
 
@@ -1554,7 +1872,7 @@ export default function App() {
                 
                 {/* Confidence warning handled by primary inconclusive state */}
 
-                <div className="pb-6 border-b border-slate-200 flex items-center justify-between">
+                <div className="pb-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
                     <img 
                       src={LOGO_URL} 
@@ -1562,27 +1880,39 @@ export default function App() {
                       className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-600/20"
                     />
                     <div>
-                      <h2 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                        HEALORA <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold">NATIONAL TELE-DERMATOLOGY NETWORK</span>
+                      <h2 className="text-xl font-black text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
+                        HEALORA PRO <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold">CLINICAL TRIAGE SUMMARY</span>
                       </h2>
                       <p className="text-xs text-slate-500">Certified Clinical AI Triage & Diagnostic Dossier</p>
                     </div>
                   </div>
 
-                  <div className="text-right flex items-center gap-4">
-                    <div>
-                      <p className="text-xs font-mono font-bold text-slate-700">{patientId}</p>
+                  <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                    <div className="sm:text-right">
+                      <p className="text-xs font-mono font-bold text-slate-700">
+                        Ref: {scanMeta?.refId || patientId}
+                      </p>
                       <p className="text-[11px] text-slate-500">
-                        {new Date().toLocaleDateString()} • Verified Node #04
+                        {scanMeta?.timestamp || new Date().toLocaleString()}
                       </p>
                     </div>
-                    <div className="hidden sm:block p-1.5 bg-slate-100 rounded-lg border border-slate-300 font-mono text-[9px] text-slate-600 text-center leading-tight">
-                      [ SECURE ]<br/>VERIFIED
-                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDownloadReferralPdf}
+                      disabled={isGeneratingPdf}
+                      className="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer disabled:opacity-60"
+                    >
+                      {isGeneratingPdf ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5" />
+                      )}
+                      Download Clinical Referral PDF
+                    </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-3 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
                   <div>
                     <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.patientAge}</span>
                     <span className="font-bold text-slate-800">{age} {t.yearsOld}</span>
@@ -1602,6 +1932,21 @@ export default function App() {
                   <div>
                     <span className="text-slate-400 block text-[10px] uppercase font-bold">Inference Engine</span>
                     <span className="font-bold text-blue-700">DenseNet121</span>
+                  </div>
+                  <div className="col-span-2 sm:col-span-4 pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-2 text-[11px]">
+                    <span className="font-bold text-slate-500 uppercase text-[10px]">ABCDE Symptoms:</span>
+                    <span className={`px-2 py-0.5 rounded-full border font-semibold ${isEvolving ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-white text-slate-600 border-slate-200'}`}>
+                      Evolving: {isEvolving ? 'Yes' : 'No'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full border font-semibold ${isBleeding ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-white text-slate-600 border-slate-200'}`}>
+                      Bleeding: {isBleeding ? 'Yes' : 'No'}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full border font-semibold ${isItchy ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-white text-slate-600 border-slate-200'}`}>
+                      Itchy/Pain: {isItchy ? 'Yes' : 'No'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full border bg-white text-slate-700 border-slate-200 font-semibold">
+                      Duration: {duration}
+                    </span>
                   </div>
                 </div>
 
@@ -1840,25 +2185,74 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="no-print flex flex-col sm:flex-row items-center gap-4 pt-4 border-t border-slate-200/60">
+                  <div className="no-print flex flex-col sm:flex-row flex-wrap items-center gap-3 pt-4 border-t border-slate-200/60">
+                    <button
+                      type="button"
+                      onClick={handleDownloadReferralPdf}
+                      disabled={isGeneratingPdf}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
+                    >
+                      {isGeneratingPdf ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5" />
+                      )}
+                      Download Clinical Referral PDF
+                    </button>
                     <button 
+                      type="button"
                       onClick={openEvolutionVisualizer}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
                     >
                       <GitCompare className="w-4 h-4" /> Track Lesion Evolution (ABCDE: E)
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClinicianMode(true);
+                        setShowClinicianDrawer(true);
+                      }}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition shadow-xs cursor-pointer"
+                    >
+                      <ClipboardCheck className="w-4 h-4" />
+                      {clinicianSaved ? 'Edit Clinician Review' : 'Clinician Review Mode'}
+                    </button>
                     <button 
+                      type="button"
                       onClick={() => window.print()}
                       className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white shadow-xs transition cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" /> Export Certified Dossier
+                      <Download className="w-3.5 h-3.5" /> Print Clinical Summary
                     </button>
                   </div>
+
+                  {(clinicianSaved || clinicianNotes.trim()) && (
+                    <div className="p-4 rounded-2xl bg-blue-50/80 border-2 border-blue-200 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold text-blue-900 uppercase tracking-wide flex items-center gap-1.5">
+                          <ClipboardCheck className="w-4 h-4 text-blue-700" />
+                          Clinician Second-Opinion Review
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-blue-600 text-white font-bold text-[11px]">
+                          {clinicianStatus}
+                        </span>
+                      </div>
+                      <p className="text-slate-800 font-medium leading-relaxed">
+                        {clinicianNotes.trim() || 'No additional narrative notes entered.'}
+                      </p>
+                      <p className="text-[11px] text-slate-500 font-semibold">
+                        Reviewed by: {clinicianReviewer || currentUser?.name || 'Consultant Dermatologist'}
+                      </p>
+                    </div>
+                  )}
 
                   <p className="text-[10px] text-slate-400 pt-3 border-t border-black/5 leading-normal">
                     {t.disclaimer}
                   </p>
                 </div>
+
+                {/* Sri Lanka Government Dermatology Clinic Finder */}
+                <ClinicFinder lang={lang} riskLevel={result.prediction.risk_level} />
 
               </div>
             ) : (
@@ -2236,6 +2630,127 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Clinician Second-Opinion Review Drawer */}
+      {showClinicianDrawer && (
+        <div className="no-print fixed inset-0 z-[95] flex justify-end">
+          <div
+            className="absolute inset-0 bg-slate-900/50 backdrop-blur-xs cursor-pointer"
+            onClick={() => setShowClinicianDrawer(false)}
+          />
+          <div className="relative w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-slate-200">
+            <div className="p-6 bg-blue-900 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-black flex items-center gap-2">
+                  <ClipboardCheck className="w-5 h-5 text-emerald-300" />
+                  Clinician Second-Opinion
+                </h3>
+                <p className="text-xs text-blue-200 mt-0.5">
+                  Append dermatologist verification & clinical notes to the Referral PDF.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowClinicianDrawer(false)}
+                aria-label="Close Clinician Review Drawer"
+                className="p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setClinicianSaved(true);
+                setClinicianMode(true);
+                setShowClinicianDrawer(false);
+              }}
+              className="flex-1 overflow-y-auto p-6 space-y-5"
+            >
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Reviewing Physician / Dermatologist
+                </label>
+                <input
+                  type="text"
+                  value={clinicianReviewer}
+                  onChange={(e) => setClinicianReviewer(e.target.value)}
+                  placeholder={currentUser?.name || 'Dr. Nuwan Perera (MD, Dermatology)'}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Confirmation / Override Status
+                </label>
+                <div className="space-y-2">
+                  {[
+                    'AI Screening Confirmed',
+                    'Benign — Routine Follow-up',
+                    'Biopsy Recommended'
+                  ].map((option) => (
+                    <label
+                      key={option}
+                      className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                        clinicianStatus === option
+                          ? 'bg-blue-50 border-blue-400 text-blue-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-300'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="clinicianStatus"
+                        value={option}
+                        checked={clinicianStatus === option}
+                        onChange={(e) => setClinicianStatus(e.target.value)}
+                        className="text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <span>{option}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Clinical & Dermoscopic Notes
+                </label>
+                <textarea
+                  rows={5}
+                  value={clinicianNotes}
+                  onChange={(e) => setClinicianNotes(e.target.value)}
+                  placeholder="Enter dermoscopic pigment network observations, margins, differential notes, or biopsy instructions..."
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClinicianSaved(false);
+                    setClinicianNotes('');
+                    setClinicianStatus('AI Screening Confirmed');
+                    setClinicianMode(false);
+                    setShowClinicianDrawer(false);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
+                >
+                  Clear Review
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                >
+                  Save to Referral Dossier
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Auth Modal */}
       {showAuthModal && (
         <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">

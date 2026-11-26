@@ -1,7 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Sparkles } from 'lucide-react';
+import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Sparkles, Mic, MicOff } from 'lucide-react';
 
 const CHAT_API_URL = 'http://127.0.0.1:8000/chat';
+
+const SPEECH_LOCALES = {
+  si: 'si-LK',
+  ta: 'ta-LK',
+  en: 'en-US'
+};
 
 const CHAT_I18N = {
   en: {
@@ -11,6 +17,12 @@ const CHAT_I18N = {
     welcome: 'Hello! I am the Healora Clinical AI Assistant. Ask me about your skin health or upload a dermoscopy scan in Diagnostic Intake for personalized context.',
     placeholder: 'Type a clinical question...',
     loadingPlaceholder: 'AI is analyzing...',
+    listeningPlaceholder: 'Listening... speak now',
+    voiceStartLabel: 'Start voice input',
+    voiceStopLabel: 'Stop voice input',
+    voiceUnsupported: 'Voice input is not supported in this browser. Please try Chrome or Edge, or type your question.',
+    voiceDenied: 'Microphone permission was denied. Please allow microphone access in your browser settings.',
+    voiceError: 'Could not capture speech clearly. Please try again.',
     disclaimer: 'Dermatologist / biopsy required for definitive diagnosis.',
     watchDemo: 'Watch Demo Walkthrough',
     scanLinked: 'Scan context linked',
@@ -33,6 +45,12 @@ const CHAT_I18N = {
     welcome: 'ආයුබෝවන්! මම Healora සායනික AI සහායකයායි. සමේ සෞඛ්‍යය ගැන විමසන්න හෝ Diagnostic Intake කොටසේ සමේ ඡායාරූපයක් උඩුගත කරන්න.',
     placeholder: 'ඔබේ ප්‍රශ්නය ඇතුළත් කරන්න...',
     loadingPlaceholder: 'AI පිළිතුර සකසමින් පවතී...',
+    listeningPlaceholder: 'සවන් දෙමින් පවතී... දැන් කතා කරන්න',
+    voiceStartLabel: 'හඬින් ප්‍රශ්නය අසන්න',
+    voiceStopLabel: 'හඬ පටිගත කිරීම නවතන්න',
+    voiceUnsupported: 'මෙම බ්‍රව්සරයේ හඬ ආදානය (Voice Input) සඳහා සහාය නොදක්වයි. Chrome හෝ Edge භාවිත කරන්න.',
+    voiceDenied: 'මයික්‍රෆෝන අවසරය ප්‍රතික්ෂේප විය. බ්‍රව්සර් සැකසුම් වලින් මයික්‍රෆෝනයට අවසර දෙන්න.',
+    voiceError: 'හඬ පැහැදිලිව හඳුනාගත නොහැකි විය. නැවත උත්සාහ කරන්න.',
     disclaimer: 'ස්ථිර රෝග විනිශ්චය සඳහා චර්ම රෝග වෛද්‍යවරයෙකු / Biopsy පරීක්ෂාව අවශ්‍ය වේ.',
     watchDemo: 'වීඩියෝ මගපෙන්වීම බලන්න',
     scanLinked: 'ස්කෑන් ප්‍රතිඵලය සම්බන්ධ කර ඇත',
@@ -55,6 +73,12 @@ const CHAT_I18N = {
     welcome: 'வணக்கம்! நான் Healora மருத்துவ AI உதவியாளர். தோல் ஆரோக்கியம் குறித்துக் கேளுங்கள் அல்லது Diagnostic Intake பகுதியில் தோல் புகைப்படத்தைப் பதிவேற்றுங்கள்.',
     placeholder: 'உங்கள் கேள்வியைத் தட்டச்சு செய்யவும்...',
     loadingPlaceholder: 'AI பதிலளிக்கிறது...',
+    listeningPlaceholder: 'கேட்டுக்கொண்டிருக்கிறது... இப்போது பேசுங்கள்',
+    voiceStartLabel: 'குரல் உள்ளீட்டைத் தொடங்கு',
+    voiceStopLabel: 'குரல் பதிவை நிறுத்து',
+    voiceUnsupported: 'இந்த உலாவியில் குரல் உள்ளீடு ஆதரிக்கப்படவில்லை. Chrome அல்லது Edge-ஐப் பயன்படுத்தவும்.',
+    voiceDenied: 'மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. உலாவி அமைப்புகளில் மைக்ரோஃபோனை அனுமதிக்கவும்.',
+    voiceError: 'குரலைத் தெளிவாகப் புரிந்துகொள்ள முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
     disclaimer: 'உறுதியான நோயறிதலுக்கு தோல் மருத்துவர் / பயாப்ஸி அவசியம்.',
     watchDemo: 'டெமோ வீடியோவைப் பார்க்கவும்',
     scanLinked: 'ஸ்கேன் தகவல் இணைக்கப்பட்டது',
@@ -103,11 +127,37 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceToast, setVoiceToast] = useState('');
   const messagesEndRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  const SpeechRecognitionAPI =
+    typeof window !== 'undefined'
+      ? window.SpeechRecognition || window.webkitSpeechRecognition
+      : null;
 
   useEffect(() => {
     setChatLang(lang || 'en');
   }, [lang]);
+
+  useEffect(() => {
+    if (!voiceToast) return;
+    const timer = setTimeout(() => setVoiceToast(''), 4000);
+    return () => clearTimeout(timer);
+  }, [voiceToast]);
+
+  useEffect(() => {
+    return () => {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // ignore cleanup errors
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setMessages((prev) => {
@@ -209,6 +259,73 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
 
   const clearChat = () => {
     setMessages([{ type: 'bot', text: ui.welcome }]);
+  };
+
+  const toggleVoiceInput = () => {
+    if (isLoading) return;
+
+    if (!SpeechRecognitionAPI) {
+      setVoiceToast(ui.voiceUnsupported);
+      return;
+    }
+
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        setIsListening(false);
+      }
+      return;
+    }
+
+    const activeLang = chatLang || lang || 'en';
+    const recognition = new SpeechRecognitionAPI();
+    recognition.lang = SPEECH_LOCALES[activeLang] || 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    const baseText = input.trim();
+
+    recognition.onstart = () => {
+      setVoiceToast('');
+      setIsListening(true);
+    };
+
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i += 1) {
+        transcript += event.results[i][0]?.transcript || '';
+      }
+      const cleaned = transcript.trim();
+      if (cleaned) {
+        setInput(baseText ? `${baseText} ${cleaned}` : cleaned);
+      }
+    };
+
+    recognition.onerror = (event) => {
+      setIsListening(false);
+      recognitionRef.current = null;
+      if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+        setVoiceToast(ui.voiceDenied);
+      } else if (event?.error !== 'aborted') {
+        setVoiceToast(ui.voiceError);
+      }
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      recognitionRef.current = null;
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      recognitionRef.current = null;
+      setVoiceToast(ui.voiceError);
+    }
   };
 
   const hasScanContext = Boolean(scanResult && scanResult.prediction);
@@ -388,10 +505,32 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
           </div>
         )}
 
+        {/* Voice Toast / Unsupported Browser Notice */}
+        {voiceToast && (
+          <div className="mx-3 mt-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-center justify-between gap-2 flex-shrink-0">
+            <span className="leading-snug">{voiceToast}</span>
+            <button
+              type="button"
+              onClick={() => setVoiceToast('')}
+              aria-label="Dismiss voice notice"
+              className="text-amber-700 hover:text-amber-950 p-0.5 rounded cursor-pointer flex-shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Input Area */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (isListening && recognitionRef.current) {
+              try {
+                recognitionRef.current.stop();
+              } catch {
+                // ignore
+              }
+            }
             handleSend();
           }}
           className="p-3 bg-white rounded-b-2xl flex items-center gap-2 flex-shrink-0"
@@ -401,9 +540,44 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={isLoading}
-            placeholder={isLoading ? ui.loadingPlaceholder : ui.placeholder}
+            placeholder={
+              isLoading
+                ? ui.loadingPlaceholder
+                : isListening
+                  ? ui.listeningPlaceholder
+                  : ui.placeholder
+            }
             className="flex-1 bg-slate-100 border-none rounded-xl px-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition disabled:opacity-50"
           />
+          <button
+            type="button"
+            onClick={toggleVoiceInput}
+            disabled={isLoading}
+            title={
+              !SpeechRecognitionAPI
+                ? ui.voiceUnsupported
+                : isListening
+                  ? ui.voiceStopLabel
+                  : `${ui.voiceStartLabel} (${SPEECH_LOCALES[chatLang || lang || 'en'] || 'en-US'})`
+            }
+            aria-label={isListening ? ui.voiceStopLabel : ui.voiceStartLabel}
+            className={`relative w-8 h-8 flex items-center justify-center rounded-full transition cursor-pointer flex-shrink-0 disabled:opacity-50 ${
+              isListening
+                ? 'bg-rose-600 text-white ring-4 ring-rose-200 animate-pulse'
+                : !SpeechRecognitionAPI
+                  ? 'bg-slate-200 text-slate-500 hover:bg-slate-300'
+                  : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-600'
+            }`}
+          >
+            {isListening && (
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 border border-white animate-ping" />
+            )}
+            {!SpeechRecognitionAPI ? (
+              <MicOff className="w-3.5 h-3.5" />
+            ) : (
+              <Mic className="w-3.5 h-3.5" />
+            )}
+          </button>
           <button
             type="submit"
             disabled={!input.trim() || isLoading}

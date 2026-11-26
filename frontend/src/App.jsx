@@ -272,10 +272,65 @@ const modalT = {
   }
 };
 
+const SYMPTOM_I18N = {
+  en: {
+    sectionTitle: "ABCDE Clinical Symptom Intake",
+    sectionSubtitle: "Optional symptom context for triage escalation",
+    toggleShow: "Show",
+    toggleHide: "Hide",
+    qEvolving: "Rapidly changing in size, shape, or color?",
+    qBleeding: "Bleeding, oozing, or crusting?",
+    qItchy: "Persistent itching or pain?",
+    qDuration: "Duration",
+    durations: [
+      { value: "Less than 1 month", label: "Less than 1 month" },
+      { value: "1–6 months", label: "1–6 months" },
+      { value: "More than 6 months", label: "More than 6 months" }
+    ],
+    redFlagsEscalatedTitle: "Urgent Symptom Escalation — Clinical Red Flags Detected",
+    redFlagsNoteTitle: "Reported Clinical Symptoms"
+  },
+  si: {
+    sectionTitle: "ABCDE සායනික රෝග ලක්ෂණ පිරික්සුම",
+    sectionSubtitle: "අවදානම් තක්සේරුව සඳහා අමතර රෝග ලක්ෂණ",
+    toggleShow: "පෙන්වන්න",
+    toggleHide: "සඟවන්න",
+    qEvolving: "ප්‍රමාණය, හැඩය හෝ වර්ණය වේගයෙන් වෙනස් වේද?",
+    qBleeding: "ලේ ගැලීමක්, ස්‍රාවයක් හෝ කබොල්ලක් ඇතිවේද?",
+    qItchy: "දිගටම පවතින කැසීමක් හෝ වේදනාවක් ඇතිද?",
+    qDuration: "පවතින කාලසීමාව",
+    durations: [
+      { value: "Less than 1 month", label: "මාස 1කට අඩු" },
+      { value: "1–6 months", label: "මාස 1–6" },
+      { value: "More than 6 months", label: "මාස 6කට වැඩි" }
+    ],
+    redFlagsEscalatedTitle: "හදිසි රෝග ලක්ෂණ ඉහළ නැංවීම — සායනික අවදානම් සලකුණු",
+    redFlagsNoteTitle: "වාර්තා කළ සායනික රෝග ලක්ෂණ"
+  },
+  ta: {
+    sectionTitle: "ABCDE மருத்துவ அறிகுறி சரிபார்ப்பு",
+    sectionSubtitle: "அபாய முன்னுரிமைக்கான கூடுதல் அறிகுறி விவரங்கள்",
+    toggleShow: "காட்டு",
+    toggleHide: "மறை",
+    qEvolving: "அளவு, வடிவம் அல்லது நிறத்தில் விரைவான மாற்றம் உள்ளதா?",
+    qBleeding: "ரத்தப்போக்கு, திரவம் கசிதல் அல்லது பொருக்கு உள்ளதா?",
+    qItchy: "தொடர்ச்சியான அரிப்பு அல்லது வலி உள்ளதா?",
+    qDuration: "கால அளவு",
+    durations: [
+      { value: "Less than 1 month", label: "1 மாதத்திற்கு குறைவு" },
+      { value: "1–6 months", label: "1–6 மாதங்கள்" },
+      { value: "More than 6 months", label: "6 மாதங்களுக்கு மேல்" }
+    ],
+    redFlagsEscalatedTitle: "அவசர அறிகுறி முன்னுரிமை — மருத்துவ அபாய அறிகுறிகள்",
+    redFlagsNoteTitle: "தெரிவிக்கப்பட்ட மருத்துவ அறிகுறிகள்"
+  }
+};
+
 export default function App() {
   const [lang, setLang] = useState('en');
   const t = I18N[lang];
   const modalLabels = modalT[lang] || modalT.en;
+  const symptomT = SYMPTOM_I18N[lang] || SYMPTOM_I18N.en;
 
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -283,6 +338,11 @@ export default function App() {
   const [age, setAge] = useState(48);
   const [sex, setSex] = useState('male');
   const [loc, setLoc] = useState('back');
+  const [isEvolving, setIsEvolving] = useState(false);
+  const [isBleeding, setIsBleeding] = useState(false);
+  const [isItchy, setIsItchy] = useState(false);
+  const [duration, setDuration] = useState('Less than 1 month');
+  const [showSymptoms, setShowSymptoms] = useState(true);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
@@ -477,6 +537,10 @@ export default function App() {
     formData.append('age', age);
     formData.append('sex', sex);
     formData.append('localization', loc);
+    formData.append('is_evolving', String(isEvolving));
+    formData.append('is_bleeding', String(isBleeding));
+    formData.append('is_itchy', String(isItchy));
+    formData.append('duration', duration);
 
     try {
       const res = await fetch('http://127.0.0.1:8000/predict', {
@@ -724,6 +788,41 @@ export default function App() {
           "உராய்வைத் தவிர்க்கவும்: அப்பகுதியில் சொறிவதையோ அல்லது களிம்புகளைப் பூசுவதையோ தவிர்க்கவும்.",
           "அறிகுறிகள் கண்காணிப்பு: வலி, புண் அல்லது நிணநீர் முனைகள் வீக்கம் உள்ளதா என கண்காணிக்கவும்.",
           "அறிக்கை சமர்ப்பிப்பு: Healora AI அறிக்கையை PDF ஆக பதிவிறக்கம் செய்து உங்கள் மருத்துவரிடம் காண்பிக்கவும்."
+        ]
+      }[lang]
+    };
+    if (risk.includes('High Priority')) return {
+      badge: 'bg-rose-100 text-rose-800 border-rose-300',
+      fill: 'from-rose-500 to-red-600',
+      ring: 'stroke-rose-600',
+      containerClass: 'border-rose-400 bg-rose-50/40 shadow-lg shadow-rose-900/5',
+      impressionClass: 'bg-rose-100/80 border-rose-300 text-rose-950',
+      label: {
+        en: 'High Priority — Urgent Specialist Evaluation',
+        si: 'ඉහළ ප්‍රමුඛතාව — කඩිනම් විශේෂඥ පරීක්ෂාව',
+        ta: 'உயர் முன்னுரிமை — அவசர நிபுணர் மதிப்பீடு'
+      },
+      icon: <ShieldAlert className="w-5 h-5 text-rose-700" />,
+      impression: {
+        en: "Clinical symptom escalation triggered. Regardless of preliminary visual scoring, reported red-flag symptoms require urgent in-person dermatological evaluation.",
+        si: "රෝග ලක්ෂණ හේතුවෙන් ප්‍රමුඛතාව ඉහළ නංවා ඇත. වාර්තා කළ අවදානම් ලක්ෂණ නිසා කඩිනමින් විශේෂඥ චර්ම රෝග වෛද්‍යවරයෙකු හමුවීම අත්‍යවශ්‍ය වේ.",
+        ta: "மருத்துவ அறிகுறிகளின் அடிப்படையில் முன்னுரிமை உயர்த்தப்பட்டுள்ளது. தெரிவிக்கப்பட்ட அபாய அறிகுறிகளுக்கு உடனடி தோல் மருத்துவ நிபுணர் பரிசோதனை அவசியம்."
+      }[lang],
+      advice: {
+        en: [
+          "Urgent Specialist Evaluation: Schedule an in-person dermatology appointment within 7 days for physical dermoscopy and possible biopsy.",
+          "Symptom Escalation Protocol: Do NOT ignore active bleeding, oozing, or prolonged lesion evolution even when AI visual risk appears low or moderate.",
+          "Strict Protection: Keep the lesion clean and shielded from friction or direct UV exposure until examined."
+        ],
+        si: [
+          "කඩිනම් විශේෂඥ පරීක්ෂාව: දින 7ක් ඇතුළත චර්ම රෝග විශේෂඥ වෛද්‍යවරයෙකු හමුවී සජීවී පරීක්ෂාවක් සිදුකරන්න.",
+          "අවදානම් රෝග ලක්ෂණ: ලේ ගැලීමක් හෝ කාලයක් තිස්සේ සිදුවන වෙනස්වීමක් කිසිවිටෙක නොසලකා හරින්න එපා.",
+          "ආරක්ෂාව: වෛද්‍ය පරීක්ෂාව දක්වා ස්පර්ශයෙන් හා සෘජු හිරු එළියෙන් ආරක්ෂා කරන්න."
+        ],
+        ta: [
+          "அவசர நிபுணர் பரிசோதனை: 7 நாட்களுக்குள் தோல் மருத்துவ நிபுணரை நேரடியாக அணுகி பரிசோதனை செய்யவும்.",
+          "அபாய அறிகுறிகள்: ரத்தப்போக்கு அல்லது நீண்டகால மாற்றங்களை அலட்சியப்படுத்தாதீர்கள்.",
+          "பாதுகாப்பு: மருத்துவ பரிசோதனை வரை உராய்வு மற்றும் நேரடி சூரிய ஒளியிலிருந்து பாதுகாக்கவும்."
         ]
       }[lang]
     };
@@ -1338,6 +1437,75 @@ export default function App() {
                 </select>
               </div>
 
+              {/* ABCDE Clinical Symptom Intake Checklist */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Activity className="w-3.5 h-3.5 text-blue-600" />
+                      {symptomT.sectionTitle}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">{symptomT.sectionSubtitle}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSymptoms((prev) => !prev)}
+                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 px-2.5 py-1 rounded-lg bg-white border border-slate-200 transition cursor-pointer"
+                  >
+                    {showSymptoms ? symptomT.toggleHide : symptomT.toggleShow}
+                  </button>
+                </div>
+
+                {showSymptoms && (
+                  <div className="space-y-2.5 pt-1">
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={isEvolving}
+                        onChange={(e) => setIsEvolving(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <span className="font-medium leading-snug">{symptomT.qEvolving}</span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition cursor-pointer text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={isBleeding}
+                        onChange={(e) => setIsBleeding(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                      />
+                      <span className="font-medium leading-snug">{symptomT.qBleeding}</span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={isItchy}
+                        onChange={(e) => setIsItchy(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                      />
+                      <span className="font-medium leading-snug">{symptomT.qItchy}</span>
+                    </label>
+
+                    <div className="space-y-1 pt-0.5">
+                      <label className="block text-xs font-semibold text-slate-700">{symptomT.qDuration}</label>
+                      <select
+                        value={duration}
+                        onChange={(e) => setDuration(e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
+                      >
+                        {symptomT.durations.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {qualityWarning && (
                 <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl flex items-center gap-2.5 text-xs font-medium">
                   <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0" />
@@ -1438,6 +1606,38 @@ export default function App() {
                 </div>
 
                 <div className="space-y-6">
+                  {Array.isArray(result.clinical_red_flags) && result.clinical_red_flags.length > 0 && (
+                    <div
+                      className={`p-4 sm:p-5 rounded-2xl border-2 flex items-start gap-3 shadow-xs ${
+                        result.prediction.symptom_escalated
+                          ? 'bg-rose-50 border-rose-400 text-rose-950'
+                          : 'bg-amber-50 border-amber-300 text-amber-950'
+                      }`}
+                    >
+                      <ShieldAlert
+                        className={`w-5 h-5 flex-shrink-0 mt-0.5 ${
+                          result.prediction.symptom_escalated ? 'text-rose-700' : 'text-amber-700'
+                        }`}
+                      />
+                      <div className="space-y-1.5 text-xs sm:text-sm">
+                        <p
+                          className={`font-extrabold uppercase tracking-wide ${
+                            result.prediction.symptom_escalated ? 'text-rose-900' : 'text-amber-900'
+                          }`}
+                        >
+                          {result.prediction.symptom_escalated
+                            ? symptomT.redFlagsEscalatedTitle
+                            : symptomT.redFlagsNoteTitle}
+                        </p>
+                        <ul className="list-disc pl-4 space-y-1 font-medium">
+                          {result.clinical_red_flags.map((flag, idx) => (
+                            <li key={idx}>{flag}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  )}
+
                   {result.prediction.is_uncertain && (
                     <div className="p-4 sm:p-5 bg-amber-100 border-2 border-amber-400 rounded-2xl flex items-start gap-3 text-amber-950 shadow-xs">
                       <AlertTriangle className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />

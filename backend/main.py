@@ -501,12 +501,59 @@ def health_check():
 async def predict_options():
     return {"status": "ok"}
 
+def evaluate_clinical_triage(
+    visual_risk: str,
+    is_uncertain: bool,
+    is_evolving: bool,
+    is_bleeding: bool,
+    is_itchy: bool,
+    duration: str,
+) -> tuple[str, list[str], bool]:
+    """Escalate triage tier and build clinical_red_flags based on ABCDE symptom intake."""
+    red_flags: list[str] = []
+    dur = (duration or "").strip()
+    prolonged_duration = "more than 6" in dur.lower()
+
+    if is_bleeding:
+        red_flags.append(
+            "Active bleeding, oozing, or crusting reported — warrants urgent dermatoscopic evaluation even if visual features appear benign."
+        )
+    if is_evolving and prolonged_duration:
+        red_flags.append(
+            "Rapid change in size, shape, or color reported over a prolonged duration (More than 6 months) — positive ABCDE 'E' evolution criterion."
+        )
+    elif is_evolving:
+        red_flags.append(
+            f"Recent change in lesion size, shape, or color reported (Duration: {dur or 'Unspecified'}) — monitor closely under ABCDE 'E' criteria."
+        )
+    if is_itchy:
+        red_flags.append(
+            "Persistent itching or pain reported — clinical symptom correlation advised during specialist review."
+        )
+
+    is_low_or_moderate = ("Low" in visual_risk) or ("Moderate" in visual_risk)
+    should_escalate = is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration))
+
+    if should_escalate:
+        final_risk = "High Priority — Urgent Specialist Evaluation"
+    elif is_uncertain:
+        final_risk = "Inconclusive — Specialist Review Recommended"
+    else:
+        final_risk = visual_risk
+
+    return final_risk, red_flags, should_escalate
+
+
 @app.post("/predict")
 async def predict(
     image: UploadFile = File(...),
     age: float = Form(45.0),
     sex: str = Form("unknown"),
-    localization: str = Form("unknown")
+    localization: str = Form("unknown"),
+    is_evolving: bool = Form(False),
+    is_bleeding: bool = Form(False),
+    is_itchy: bool = Form(False),
+    duration: str = Form("Less than 1 month"),
 ):
     try:
         contents = await image.read()
@@ -558,10 +605,14 @@ async def predict(
 
         is_uncertain = confidence < 65.0
         is_inconclusive = confidence < 40.0
-        risk_level = (
-            "Inconclusive — Specialist Review Recommended"
-            if is_uncertain
-            else CLASS_INFO[pred_code]['risk']
+        visual_risk = CLASS_INFO[pred_code]['risk']
+        risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
+            visual_risk=visual_risk,
+            is_uncertain=is_uncertain,
+            is_evolving=is_evolving,
+            is_bleeding=is_bleeding,
+            is_itchy=is_itchy,
+            duration=duration,
         )
 
         return {
@@ -572,7 +623,9 @@ async def predict(
                 "confidence": round(confidence, 2),
                 "is_uncertain": is_uncertain,
                 "is_inconclusive": is_inconclusive,
+                "symptom_escalated": symptom_escalated,
             },
+            "clinical_red_flags": clinical_red_flags,
             "class_probabilities": breakdown,
             "heatmap_overlay": gradcam_overlay
         }

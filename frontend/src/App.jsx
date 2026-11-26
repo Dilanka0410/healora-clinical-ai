@@ -484,7 +484,13 @@ export default function App() {
         body: formData,
       });
 
-      const data = await res.json();
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
       if (!res.ok) {
         const detail = data?.detail || data?.error || "Diagnostic engine returned an error.";
         setResult(null);
@@ -1184,9 +1190,30 @@ export default function App() {
         )}
 
         {error && (
-          <div className="no-print p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-2xl flex items-center gap-3 text-sm">
-            <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-600" />
-            <span>{error}</span>
+          <div className="no-print p-4 sm:p-5 bg-rose-50 border-2 border-rose-400 text-rose-900 rounded-2xl flex items-start justify-between gap-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-rose-100 rounded-xl border border-rose-300 flex-shrink-0">
+                <ShieldAlert className="w-5 h-5 text-rose-700" />
+              </div>
+              <div className="space-y-1 text-sm">
+                <p className="font-bold text-rose-900">
+                  {lang === 'si'
+                    ? 'සායනික වලංගුකරණ අනතුරු ඇඟවීම'
+                    : lang === 'ta'
+                    ? 'மருத்துவ சரிபார்ப்பு எச்சரிக்கை'
+                    : 'Clinical Validation Alert'}
+                </p>
+                <p className="font-medium text-rose-800">{error}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error alert"
+              className="p-1 text-rose-700 hover:text-rose-950 hover:bg-rose-100 rounded-lg transition cursor-pointer flex-shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -1315,6 +1342,13 @@ export default function App() {
                 <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl flex items-center gap-2.5 text-xs font-medium">
                   <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0" />
                   <span>{qualityWarning.message}</span>
+                </div>
+              )}
+
+              {error && (
+                <div className="p-3.5 bg-rose-50 border-2 border-rose-300 text-rose-900 rounded-xl flex items-center gap-2.5 text-xs font-semibold">
+                  <ShieldAlert className="w-4 h-4 text-rose-700 flex-shrink-0" />
+                  <span>{error}</span>
                 </div>
               )}
 

@@ -161,6 +161,162 @@ except Exception as e:
 
 
 # ----------------- Helper Functions & Guardrails -----------------
+OOD_BLOCKED_KEYWORDS = (
+    "book", "web site", "website", "screen", "monitor", "television", "laptop",
+    "desktop", "notebook", "computer", "keyboard", "mouse", "cellular", "phone",
+    "ipod", "paper", "envelope", "menu", "comic", "crossword", "binder",
+    "packet", "carton", "magazine", "newspaper", "scoreboard", "sign", "poster",
+    "rule", "ruler", "coil", "spiral", "quill", "ballpoint", "fountain pen",
+    "eraser", "shoji", "window screen", "handkerchief", "tissue", "tray",
+    "library", "file", "cardboard", "wood", "matchstick", "puzzle",
+    "dog", "cat", "terrier", "retriever", "spaniel", "poodle", "tabby", "persian",
+    "bird", "fish", "insect", "spider", "butterfly", "snake", "frog", "horse",
+    "cow", "sheep", "elephant", "bear", "monkey", "animal", "plant", "flower",
+    "daisy", "rose", "leaf", "tree", "pot", "vase", "mushroom", "food", "pizza",
+    "burger", "cheeseburger", "sandwich", "cake", "bread", "fruit", "apple",
+    "banana", "orange", "lemon", "strawberry", "coffee", "cup", "plate", "bowl",
+    "bottle", "clothing", "shirt", "jersey", "jean", "suit", "coat", "jacket",
+    "sweater", "sock", "shoe", "hat", "cap", "tie", "dress", "skirt", "car",
+    "truck", "bus", "bicycle", "chair", "table", "desk", "sofa", "bed", "clock",
+    "watch", "lamp", "backpack", "bag", "sunglass", "glasses", "pen", "pencil",
+)
+
+
+def compute_skin_ratio(img_rgb: np.ndarray) -> float:
+    """Compute fraction of pixels matching human skin chromaticity in BOTH YCrCb and HSV."""
+    ycrcb = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2YCrCb)
+    mask_ycrcb = cv2.inRange(
+        ycrcb,
+        np.array([41, 133, 77], dtype=np.uint8),
+        np.array([255, 180, 135], dtype=np.uint8),
+    )
+
+    hsv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)
+    mask_hsv_low = cv2.inRange(
+        hsv,
+        np.array([0, 20, 41], dtype=np.uint8),
+        np.array([25, 220, 255], dtype=np.uint8),
+    )
+    mask_hsv_high = cv2.inRange(
+        hsv,
+        np.array([165, 20, 41], dtype=np.uint8),
+        np.array([179, 220, 255], dtype=np.uint8),
+    )
+    mask_hsv = cv2.bitwise_or(mask_hsv_low, mask_hsv_high)
+
+    # Pixel must satisfy BOTH YCrCb and HSV skin bounds to reject neutral/warm-tinted paper
+    skin_mask = cv2.bitwise_and(mask_ycrcb, mask_hsv)
+    return float(np.count_nonzero(skin_mask)) / float(skin_mask.size)
+
+
+def validate_skin_stage1_chromaticity(img_rgb: np.ndarray) -> float:
+    """Stage 1: Human skin chromaticity check across YCrCb and HSV color spaces."""
+    skin_ratio = compute_skin_ratio(img_rgb)
+    if skin_ratio < 0.35:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Image: Insufficient human skin region detected. Please upload a clear, close-up photograph of the skin lesion.",
+        )
+    return skin_ratio
+
+
+def _count_axis_aligned_lines(edges: np.ndarray, width: int, height: int) -> int:
+    """Count long continuous horizontal/vertical lines typical of ruled notebooks and UI screenshots."""
+    min_len = max(60, int(min(width, height) * 0.45))
+    lines = cv2.HoughLinesP(
+        edges,
+        1,
+        np.pi / 180,
+        threshold=max(90, int(min(width, height) * 0.35)),
+        minLineLength=min_len,
+        maxLineGap=2,
+    )
+    if lines is None:
+        return 0
+    aligned = 0
+    for x1, y1, x2, y2 in np.reshape(lines, (-1, 4)):
+        angle = abs(np.degrees(np.arctan2(int(y2) - int(y1), int(x2) - int(x1))))
+        if angle <= 5.0 or angle >= 175.0 or abs(angle - 90.0) <= 5.0:
+            aligned += 1
+    return aligned
+
+
+def validate_skin_stage2_document_edges(img_rgb: np.ndarray) -> None:
+    """Stage 2: Document / notebook / text / screenshot sharp-edge and ruled-line guardrail."""
+    gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
+    hsv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)
+    h, w = gray.shape
+
+    edges = cv2.Canny(gray, 50, 150)
+    edge_density = float(np.count_nonzero(edges)) / float(edges.size)
+
+    # 1. Pure white/black screenshots & scanned documents
+    extreme_bg_ratio = float(np.mean((gray > 240) | (gray < 15)))
+    if extreme_bg_ratio > 0.45 and edge_density > 0.12:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Image: Document, text, or screen capture detected. Healora PRO only accepts clinical or dermoscopic photographs of human skin.",
+        )
+
+    # Only inspect paper/notebook heuristics if the frame actually has substantial paper-like background
+    paper_like_ratio = float(np.mean((hsv[:, :, 1] < 48) & (hsv[:, :, 2] > 140)))
+    if paper_like_ratio <= 0.45 and extreme_bg_ratio <= 0.45:
+        return
+
+    # 2. Ruled / grid notebook pages (parallel horizontal/vertical lines on paper/screen background)
+    if _count_axis_aligned_lines(edges, w, h) >= 4:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Image: Document, text, or screen capture detected. Healora PRO only accepts clinical or dermoscopic photographs of human skin.",
+        )
+
+    # 3. Photographed paper / unruled notebook pages (low-saturation bright paper + crisp ink strokes)
+    adaptive = cv2.adaptiveThreshold(
+        gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 15, 10
+    )
+    ink_ratio = float(np.count_nonzero(adaptive)) / float(adaptive.size)
+    if paper_like_ratio > 0.65 and edge_density > 0.02 and ink_ratio > 0.015:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Image: Document, text, or screen capture detected. Healora PRO only accepts clinical or dermoscopic photographs of human skin.",
+        )
+
+
+def validate_skin_stage3_semantic_ood(img_rgb: np.ndarray) -> None:
+    """Stage 3: MobileNetV2 ImageNet semantic OOD guardrail for non-dermatological objects."""
+    if gatekeeper_model is None or preprocess_input is None or decode_predictions is None:
+        return
+
+    img_resized = cv2.resize(img_rgb, (224, 224))
+    x = preprocess_input(np.expand_dims(img_resized.astype(np.float32), axis=0))
+    preds = gatekeeper_model.predict(x, verbose=0)
+    top_preds = decode_predictions(preds, top=5)[0]
+
+    blocked_prob_sum = 0.0
+    for idx, (_, raw_label, prob) in enumerate(top_preds):
+        label = raw_label.lower().replace("_", " ")
+        confidence = float(prob)
+
+        if any(keyword in label for keyword in OOD_BLOCKED_KEYWORDS):
+            blocked_prob_sum += confidence
+            if confidence >= 0.08:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid Image: Non-dermatological object detected. Please upload a valid skin lesion image.",
+                )
+        if idx == 0 and confidence >= 0.55:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid Image: Non-dermatological object detected. Please upload a valid skin lesion image.",
+            )
+
+    if blocked_prob_sum >= 0.15:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Image: Non-dermatological object detected. Please upload a valid skin lesion image.",
+        )
+
+
 def validate_clinical_image_quality(img_np: np.ndarray) -> None:
     """Reject blurry or overexposed/glare-heavy dermoscopy uploads before inference."""
     gray = cv2.cvtColor(img_np, cv2.COLOR_RGB2GRAY)
@@ -360,7 +516,12 @@ async def predict(
         pil_img.thumbnail((500, 500))
         img_np = np.array(pil_img)
 
-        # Clinical Image Quality Guardrails (blur & flash glare) before DenseNet-121 inference
+        # 3-Stage Pre-Inference Skin Validation Gate before DenseNet-121 inference
+        validate_skin_stage2_document_edges(img_np)
+        validate_skin_stage1_chromaticity(img_np)
+        validate_skin_stage3_semantic_ood(img_np)
+
+        # Clinical Image Quality Guardrails (blur & flash glare)
         validate_clinical_image_quality(img_np)
 
         if model is None:

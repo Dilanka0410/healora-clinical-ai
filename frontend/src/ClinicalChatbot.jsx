@@ -130,6 +130,20 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
     const query = (typeof text === 'string' ? text : input).trim();
     if (!query || isLoading) return;
 
+    const historyPayload = messages
+      .filter((m) => !m.isError)
+      .slice(-10)
+      .map((m) => ({
+        role: m.type === 'user' ? 'user' : 'assistant',
+        content: m.text
+      }));
+
+    if (/[\u0D80-\u0DFF]/.test(query)) {
+      setChatLang('si');
+    } else if (/[\u0B80-\u0BFF]/.test(query)) {
+      setChatLang('ta');
+    }
+
     setMessages((prev) => [...prev, { type: 'user', text: query }]);
     setInput('');
     setIsLoading(true);
@@ -143,7 +157,8 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
         body: JSON.stringify({
           message: query,
           language: chatLang || 'en',
-          scan_context: scanContext
+          scan_context: scanContext,
+          history: historyPayload
         })
       });
 

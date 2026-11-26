@@ -1,8 +1,9 @@
 import io
 import os
+import re
 import asyncio
 from pathlib import Path
-from typing import Optional
+from typing import Optional, List
 import cv2
 import base64
 import numpy as np
@@ -390,10 +391,16 @@ async def predict(
 
 
 # ----------------- Clinical Chatbot (OpenAI gpt-4o-mini) -----------------
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
 class ChatRequest(BaseModel):
     message: str
     language: str = "en"
     scan_context: Optional[str] = ""
+    history: Optional[List[ChatMessage]] = []
 
 
 LANGUAGE_MAP = {
@@ -405,41 +412,115 @@ LANGUAGE_MAP = {
     "tamil": "Tamil",
 }
 
+SINGLISH_TOKENS = {
+    "mchn", "mchan", "machan", "machng", "mage", "mge", "oyage", "oya",
+    "mn", "man", "mama", "athe", "kakule", "mune", "pita", "lapa", "lapayak",
+    "thiyenawa", "tiyenawa", "tynw", "thiyenw", "wge", "wage", "ekak", "ekk",
+    "kohed", "koheda", "kohenda", "mokadda", "mokakda", "katha", "karanna",
+    "krnn", "krpn", "krpnko", "karapan", "kiyanna", "kiynna", "kiwa", "kiwwa",
+    "puluwan", "puluwn", "uttr", "uttara", "denn", "denna", "oni", "akuru",
+    "wlin", "walin", "issll", "issella", "kiyla", "kiyala", "beheth",
+    "dosthara", "hari", "neda", "epaa", "epa", "balanna", "blnn", "pennanna",
+    "udaw", "udawwak", "prashna", "prashnayak", "kohomada", "khmd",
+    "sinhalen", "sinhlen", "sinheln", "sinhala",
+}
 
-def resolve_response_language(language_code: str, user_message: str) -> str:
-    """Resolve target response language from requested code or Unicode script in message."""
+TANGLISH_TOKENS = {
+    "vanakkam", "nandri", "enna", "epdi", "eppadi", "sollunga", "sollu",
+    "inga", "enga", "irukku", "iruku", "irukinga", "pannanum", "panrathu",
+    "pannunga", "kattunga", "thamil", "tamil", "thamizh", "tamilil",
+    "ungalukku", "enaku", "enakku", "kaiyil", "kaalil", "mugam", "thol",
+    "marbu", "poganum", "venum", "vendaam", "illai", "theriyala",
+    "parunga", "paarunga", "kudunga", "kodunga",
+}
+
+
+def detect_text_language(text: str) -> Optional[str]:
+    """Detect English/Sinhala/Tamil from Unicode script, explicit language request, or Singlish/Tanglish."""
+    if not text:
+        return None
+
+    if any("\u0D80" <= ch <= "\u0DFF" for ch in text):
+        return "Sinhala"
+    if any("\u0B80" <= ch <= "\u0BFF" for ch in text):
+        return "Tamil"
+
+    lower = text.lower()
+    if re.search(r"\b(in english|speak english|english please|english walin|ingreesiyen)\b", lower):
+        return "English"
+    if re.search(r"\b(sinhal[ae]?n?|sinhlen|sinheln|sinhala akuru)\b", lower):
+        return "Sinhala"
+    if re.search(r"\b(tamil|thamil|thamizh|tamilil)\b", lower):
+        return "Tamil"
+
+    tokens = set(re.findall(r"[a-z]+", lower))
+    if tokens & SINGLISH_TOKENS:
+        return "Sinhala"
+    if tokens & TANGLISH_TOKENS:
+        return "Tamil"
+
+    return None
+
+
+def resolve_response_language(
+    language_code: str,
+    user_message: str,
+    history: Optional[List[ChatMessage]] = None,
+) -> str:
+    """Resolve target response language from current message, UI language, or conversation history."""
+    detected = detect_text_language(user_message)
+    if detected:
+        return detected
+
     code = (language_code or "en").strip().lower()
     if code in ("si", "sinhala"):
         return "Sinhala"
     if code in ("ta", "tamil"):
         return "Tamil"
 
-    # If UI is in English but the user writes in Sinhala or Tamil script, reply in that language
-    if any("\u0D80" <= ch <= "\u0DFF" for ch in user_message):
-        return "Sinhala"
-    if any("\u0B80" <= ch <= "\u0BFF" for ch in user_message):
-        return "Tamil"
+    if history:
+        for item in reversed(history):
+            if item.role == "user":
+                hist_lang = detect_text_language(item.content)
+                if hist_lang:
+                    return hist_lang
 
     return LANGUAGE_MAP.get(code, "English")
 
 
-def build_clinical_system_prompt(language_code: str, scan_context: Optional[str], user_message: str = "") -> str:
-    lang_name = resolve_response_language(language_code, user_message)
-    lang_instruction = (
-        f"1. Respond strictly and naturally in {lang_name}. "
-        + (
-            "Use clear, empathetic, polite Sinhala script (සිංහල); keep essential clinical terms understandable (e.g., 'බයොප්සි (Biopsy)', 'ABCDE නීතිය')."
-            if lang_name == "Sinhala"
-            else "Use clear, empathetic, polite Tamil script (தமிழ்); keep essential clinical terms understandable (e.g., 'பயாப்ஸி (Biopsy)', 'ABCDE விதி')."
-            if lang_name == "Tamil"
-            else "If the user explicitly asks to reply in Sinhala or Tamil (even in Romanized text), follow their requested language."
+def build_clinical_system_prompt(
+    language_code: str,
+    scan_context: Optional[str],
+    user_message: str = "",
+    history: Optional[List[ChatMessage]] = None,
+) -> str:
+    lang_name = resolve_response_language(language_code, user_message, history)
+
+    if lang_name == "Sinhala":
+        lang_instruction = (
+            "1. You ARE fluent in Sinhala (සිංහල). NEVER say you cannot speak or write Sinhala. "
+            "Understand any Singlish (Romanized Sinhala like 'mchn mge athe rash ekk wge tynw' or 'mn kohed upload krnn oni') "
+            "or Sinhala script from the user, and ALWAYS reply in natural, polite, empathetic **Sinhala Unicode script (සිංහල)** "
+            "(NOT Singlish). You may keep UI button names or medical terms in parentheses like 'Diagnostic Intake' or '(Biopsy)'."
         )
-    )
+    elif lang_name == "Tamil":
+        lang_instruction = (
+            "1. You ARE fluent in Tamil (தமிழ்). NEVER say you cannot speak or write Tamil. "
+            "Understand any Tanglish (Romanized Tamil) or Tamil script from the user, and ALWAYS reply in natural, polite, "
+            "empathetic **Tamil Unicode script (தமிழ்)** (NOT Tanglish). You may keep UI button names or medical terms in parentheses "
+            "like 'Diagnostic Intake' or '(Biopsy)'."
+        )
+    else:
+        lang_instruction = (
+            "1. You are fluent in English, Sinhala (සිංහල), and Tamil (தமிழ்). Reply in natural, empathetic English unless "
+            "the user writes in or requests Sinhala/Singlish or Tamil/Tanglish, in which case reply in that language's native script."
+        )
+
     context_block = (
         f"\nPatient's Current Dermoscopy Scan Context:\n{scan_context.strip()}\n"
         "Incorporate these scan findings empathetically and accurately when answering."
         if scan_context and scan_context.strip()
-        else "\nNo dermoscopy scan context is currently attached. Encourage the user to upload a dermoscopy scan in the Diagnostic Intake section for automated multimodal triaging."
+        else "\nNo dermoscopy scan context is currently attached. When helpful, advise the user to upload a dermoscopy scan in the 'Diagnostic Intake' section (click 'Upload Dermoscopy Scan') for automated multimodal triaging."
     )
 
     return (
@@ -448,7 +529,7 @@ def build_clinical_system_prompt(language_code: str, scan_context: Optional[str]
         "Guidelines:\n"
         f"{lang_instruction}\n"
         "2. Provide accurate, evidence-based dermatological guidance (ABCDE criteria, UV sun defense, early lesion monitoring) in 2-4 concise sentences suitable for a compact clinical chat widget.\n"
-        "3. When relevant, advise the user to upload a dermoscopy scan in the Diagnostic Intake section.\n"
+        "3. When relevant, clearly guide the user to upload a dermoscopy scan in the 'Diagnostic Intake' section.\n"
         "4. Never prescribe medication dosages directly.\n"
         "5. Mandatory Disclaimer: Always remind the user that a board-certified dermatologist evaluation and/or histopathological biopsy is required for a definitive diagnosis."
         f"{context_block}"
@@ -461,8 +542,17 @@ async def clinical_chat(req: ChatRequest):
     if not user_message:
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
-    system_prompt = build_clinical_system_prompt(req.language, req.scan_context, user_message)
+    recent_history = (req.history or [])[-10:]
+    system_prompt = build_clinical_system_prompt(req.language, req.scan_context, user_message, recent_history)
     last_error = ""
+
+    chat_messages = [{"role": "system", "content": system_prompt}]
+    for item in recent_history:
+        role = "assistant" if item.role == "assistant" else "user"
+        content = (item.content or "").strip()
+        if content:
+            chat_messages.append({"role": role, "content": content})
+    chat_messages.append({"role": "user", "content": user_message})
 
     # Primary: OpenAI gpt-4o-mini
     if openai_client is not None:
@@ -470,10 +560,7 @@ async def clinical_chat(req: ChatRequest):
             completion = await asyncio.to_thread(
                 openai_client.chat.completions.create,
                 model="gpt-4o-mini",
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message},
-                ],
+                messages=chat_messages,
                 temperature=0.4,
                 max_tokens=500,
             )
@@ -487,7 +574,11 @@ async def clinical_chat(req: ChatRequest):
     # Optional Fallback: Google Gemini 2.5 Flash (google-genai SDK)
     if gemini_client is not None:
         try:
-            fallback_prompt = f"{system_prompt}\n\nUser: {user_message}"
+            history_text = "\n".join(
+                f"{'Assistant' if m['role'] == 'assistant' else 'User'}: {m['content']}"
+                for m in chat_messages[1:]
+            )
+            fallback_prompt = f"{system_prompt}\n\n{history_text}"
             response = await asyncio.to_thread(
                 gemini_client.models.generate_content,
                 model="gemini-2.5-flash",

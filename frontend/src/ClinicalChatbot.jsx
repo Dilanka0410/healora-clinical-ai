@@ -118,11 +118,26 @@ function formatScanContext(scanResult) {
     .join(' | ');
 }
 
-export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpenVideo }) {
+export default function ClinicalChatbot({
+  lang = 'en',
+  scanResult = null,
+  onOpenVideo,
+  isOpen: controlledIsOpen,
+  onOpenChange,
+}) {
   const [chatLang, setChatLang] = useState(lang || 'en');
   const ui = CHAT_I18N[chatLang] || CHAT_I18N.en;
 
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalIsOpen, setInternalIsOpen] = useState(false);
+  const isOpen = typeof controlledIsOpen === 'boolean' ? controlledIsOpen : internalIsOpen;
+  const setIsOpen = (next) => {
+    const value = typeof next === 'function' ? next(isOpen) : next;
+    if (typeof onOpenChange === 'function') {
+      onOpenChange(value);
+    } else {
+      setInternalIsOpen(value);
+    }
+  };
   const [messages, setMessages] = useState([
     { type: 'bot', text: ui.welcome }
   ]);
@@ -333,262 +348,280 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
 
   return (
     <>
-      {/* Floating Action Button */}
+      {/* Floating Action Button: bottom-20 right-4 on mobile, bottom-6 right-6 on desktop */}
       <button
         type="button"
         onClick={() => setIsOpen(true)}
         aria-label={ui.fabLabel}
-        className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 min-w-[48px] min-h-[48px] p-3.5 sm:p-4 bg-blue-600 text-white rounded-full shadow-2xl hover:bg-blue-700 transition-transform ${isOpen ? 'scale-0 pointer-events-none' : 'scale-100'} cursor-pointer flex items-center justify-center group`}
+        className={`fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40 min-w-[52px] min-h-[52px] p-3.5 md:p-4 bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-full shadow-2xl border-2 border-white/80 hover:from-blue-700 hover:to-indigo-800 transition-all duration-200 ${
+          isOpen ? 'scale-0 opacity-0 pointer-events-none' : 'scale-100 opacity-100'
+        } cursor-pointer flex items-center justify-center group`}
       >
         <MessageCircle className="w-6 h-6" />
-        <span className="hidden sm:block absolute right-full mr-4 bg-slate-900 text-white text-xs px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none">
+        <span className="hidden md:block absolute right-full mr-3 bg-slate-900 text-white text-xs font-semibold px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none shadow-lg">
           {ui.fabLabel}
         </span>
       </button>
 
-      {/* Chat Window (Mobile bottom-sheet friendly, sm:w-96 desktop) */}
-      <div className={`fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-50 w-[92vw] sm:w-96 max-w-[420px] h-[74vh] sm:h-[550px] max-h-[80vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col transition-all duration-300 transform origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'}`}>
-        {/* Header */}
-        <div className="bg-blue-600 text-white p-4 rounded-t-2xl flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-2">
-            <Bot className="w-5 h-5" />
-            <div>
-              <h3 className="text-sm font-bold">{ui.title}</h3>
-              <p className="text-[10px] text-blue-100">{ui.subtitle}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            {typeof onOpenVideo === 'function' && (
-              <button
-                type="button"
-                onClick={onOpenVideo}
-                title={ui.watchDemo}
-                className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={clearChat}
-              title="Reset Chat"
-              className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsOpen(false)}
-              title="Close Chat"
-              className="text-blue-100 hover:text-white p-1 rounded-lg hover:bg-blue-700 transition cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
+      {/* Full-Height Mobile Bottom Sheet (<768px) / Floating Corner Window (>=768px) */}
+      {isOpen && (
+        <div className="fixed inset-0 md:inset-auto md:bottom-6 md:right-6 z-50 flex flex-col justify-end md:block md:w-[400px] md:h-[560px] md:max-h-[82vh]">
+          <div
+            className="md:hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs"
+            onClick={() => setIsOpen(false)}
+          />
 
-        {/* In-Widget Language Selector (English / Sinhala / Tamil) */}
-        <div className="px-3 py-1.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between gap-1 flex-shrink-0">
-          <span className="text-[10px] font-semibold text-blue-800">Language:</span>
-          <div className="flex items-center gap-1">
-            {[
-              { code: 'en', label: 'English' },
-              { code: 'si', label: 'සිංහල' },
-              { code: 'ta', label: 'தமிழ்' }
-            ].map((item) => (
-              <button
-                key={item.code}
-                type="button"
-                onClick={() => setChatLang(item.code)}
+          <div className="relative w-full h-[88vh] max-h-[88vh] md:h-full md:max-h-full bg-white rounded-t-3xl md:rounded-2xl shadow-2xl border-t md:border border-slate-200 flex flex-col overflow-hidden">
+            {/* Sheet Drag Handle (Mobile only) */}
+            <div className="md:hidden w-full bg-blue-600 pt-2 flex justify-center flex-shrink-0">
+              <div className="w-10 h-1 rounded-full bg-white/40" />
+            </div>
+
+            {/* Header */}
+            <div className="bg-blue-600 text-white px-4 py-3 flex items-center justify-between flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center">
+                  <Bot className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold leading-tight">{ui.title}</h3>
+                  <p className="text-[10px] text-blue-100">{ui.subtitle}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                {typeof onOpenVideo === 'function' && (
+                  <button
+                    type="button"
+                    onClick={onOpenVideo}
+                    title={ui.watchDemo}
+                    className="text-blue-100 hover:text-white p-1.5 rounded-lg hover:bg-blue-700 transition cursor-pointer"
+                  >
+                    <Play className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={clearChat}
+                  title="Reset Chat"
+                  className="text-blue-100 hover:text-white p-1.5 rounded-lg hover:bg-blue-700 transition cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  title="Close Chat"
+                  className="text-blue-100 hover:text-white p-1.5 rounded-lg hover:bg-blue-700 transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* In-Widget Language Selector (English / Sinhala / Tamil) */}
+            <div className="px-3.5 py-2 bg-blue-50 border-b border-blue-100 flex items-center justify-between gap-1 flex-shrink-0">
+              <span className="text-[10px] font-bold text-blue-800">Language / භාෂාව / மொழி:</span>
+              <div className="flex items-center gap-1">
+                {[
+                  { code: 'en', label: 'English' },
+                  { code: 'si', label: 'සිංහල' },
+                  { code: 'ta', label: 'தமிழ்' }
+                ].map((item) => (
+                  <button
+                    key={item.code}
+                    type="button"
+                    onClick={() => setChatLang(item.code)}
+                    disabled={isLoading}
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition cursor-pointer disabled:opacity-50 ${
+                      chatLang === item.code
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Active Scan Context Indicator */}
+            {hasScanContext && (
+              <div className="px-4 py-1.5 bg-emerald-50 border-b border-emerald-100 flex items-center gap-1.5 flex-shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                <span className="text-[10px] text-emerald-800 font-semibold truncate">
+                  {ui.scanLinked}: {scanResult.prediction.diagnosis} ({scanResult.prediction.confidence}%)
+                </span>
+              </div>
+            )}
+
+            {/* Messages Area */}
+            <div className="flex-1 min-h-0 p-4 overflow-y-auto bg-slate-50 space-y-4">
+              {messages.map((msg, idx) => (
+                <div key={idx} className={`flex gap-2 ${msg.type === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
+                  <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${
+                    msg.type === 'user'
+                      ? 'bg-blue-100 text-blue-700'
+                      : msg.isError
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-slate-200 text-slate-700'
+                  }`}>
+                    {msg.type === 'user'
+                      ? <User className="w-4 h-4" />
+                      : msg.isError
+                        ? <AlertTriangle className="w-4 h-4" />
+                        : <Bot className="w-4 h-4" />}
+                  </div>
+                  <div className={`max-w-[80%] p-3 rounded-2xl text-xs leading-relaxed ${
+                    msg.type === 'user'
+                      ? 'bg-blue-600 text-white rounded-tr-none'
+                      : msg.isError
+                        ? 'bg-rose-50 border border-rose-200 text-rose-900 rounded-tl-none shadow-sm'
+                        : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-sm'
+                  }`}>
+                    {msg.text}
+                  </div>
+                </div>
+              ))}
+              {isLoading && (
+                <div className="flex gap-2 flex-row">
+                  <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 bg-slate-200 text-slate-700">
+                    <Bot className="w-4 h-4" />
+                  </div>
+                  <div className="p-3 rounded-2xl text-xs leading-relaxed bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-sm flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></span>
+                    <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></span>
+                    <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></span>
+                  </div>
+                </div>
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Quick Prompts */}
+            {messages.length === 1 && (
+              <div className="px-4 pb-2 bg-slate-50 flex flex-col gap-1.5 flex-shrink-0">
+                {ui.quickPrompts.map((prompt, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => handleSend(prompt)}
+                    disabled={isLoading}
+                    className="text-left text-[11px] bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-slate-700 p-2 rounded-lg transition cursor-pointer disabled:opacity-50"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Disclaimer */}
+            <div className="px-4 py-2 bg-rose-50 border-t border-b border-rose-100 flex items-center gap-1.5 flex-shrink-0">
+              <AlertTriangle className="w-3 h-3 text-rose-600 flex-shrink-0" />
+              <span className="text-[9px] text-rose-700 font-semibold tracking-wide">{ui.disclaimer}</span>
+            </div>
+
+            {/* Suggested Chips */}
+            {messages.length > 1 && (
+              <div className="px-3 pt-2 pb-1 bg-white flex items-center gap-2 overflow-x-auto no-scrollbar flex-shrink-0">
+                {ui.suggestedChips.map((chip, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => handleSend(chip)}
+                    disabled={isLoading}
+                    className="whitespace-nowrap text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 px-2.5 py-1 rounded-full transition cursor-pointer disabled:opacity-50"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Voice Toast / Unsupported Browser Notice */}
+            {voiceToast && (
+              <div className="mx-3 mt-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-center justify-between gap-2 flex-shrink-0">
+                <span className="leading-snug">{voiceToast}</span>
+                <button
+                  type="button"
+                  onClick={() => setVoiceToast('')}
+                  aria-label="Dismiss voice notice"
+                  className="text-amber-700 hover:text-amber-950 p-0.5 rounded cursor-pointer flex-shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Input Area */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (isListening && recognitionRef.current) {
+                  try {
+                    recognitionRef.current.stop();
+                  } catch {
+                    // ignore
+                  }
+                }
+                handleSend();
+              }}
+              className="p-3 bg-white flex items-center gap-2 flex-shrink-0 border-t border-slate-100"
+            >
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
                 disabled={isLoading}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition cursor-pointer disabled:opacity-50 ${
-                  chatLang === item.code
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-white text-blue-700 border border-blue-200 hover:bg-blue-100'
+                placeholder={
+                  isLoading
+                    ? ui.loadingPlaceholder
+                    : isListening
+                      ? ui.listeningPlaceholder
+                      : ui.placeholder
+                }
+                className="min-w-0 flex-1 min-h-[44px] bg-slate-100 border-none rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition disabled:opacity-50"
+              />
+              <button
+                type="button"
+                onClick={toggleVoiceInput}
+                disabled={isLoading}
+                title={
+                  !SpeechRecognitionAPI
+                    ? ui.voiceUnsupported
+                    : isListening
+                      ? ui.voiceStopLabel
+                      : `${ui.voiceStartLabel} (${SPEECH_LOCALES[chatLang || lang || 'en'] || 'en-US'})`
+                }
+                aria-label={isListening ? ui.voiceStopLabel : ui.voiceStartLabel}
+                className={`relative min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center rounded-full transition cursor-pointer flex-shrink-0 disabled:opacity-50 ${
+                  isListening
+                    ? 'bg-rose-600 text-white ring-4 ring-rose-200 animate-pulse'
+                    : !SpeechRecognitionAPI
+                      ? 'bg-slate-200 text-slate-500 hover:bg-slate-300'
+                      : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-600'
                 }`}
               >
-                {item.label}
+                {isListening && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 border border-white animate-ping" />
+                )}
+                {!SpeechRecognitionAPI ? (
+                  <MicOff className="w-4 h-4" />
+                ) : (
+                  <Mic className="w-4 h-4" />
+                )}
               </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Active Scan Context Indicator */}
-        {hasScanContext && (
-          <div className="px-4 py-1.5 bg-emerald-50 border-b border-emerald-100 flex items-center gap-1.5 flex-shrink-0">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-            <span className="text-[10px] text-emerald-800 font-semibold truncate">
-              {ui.scanLinked}: {scanResult.prediction.diagnosis} ({scanResult.prediction.confidence}%)
-            </span>
-          </div>
-        )}
-
-        {/* Messages Area */}
-        <div className="flex-1 min-h-0 p-4 overflow-y-auto bg-slate-50 space-y-4">
-          {messages.map((msg, idx) => (
-            <div key={idx} className={`flex gap-2 ${msg.type === 'user' ? 'flex-row-reverse' : 'flex-row'}`}>
-              <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${
-                msg.type === 'user'
-                  ? 'bg-blue-100 text-blue-700'
-                  : msg.isError
-                    ? 'bg-rose-100 text-rose-700'
-                    : 'bg-slate-200 text-slate-700'
-              }`}>
-                {msg.type === 'user'
-                  ? <User className="w-4 h-4" />
-                  : msg.isError
-                    ? <AlertTriangle className="w-4 h-4" />
-                    : <Bot className="w-4 h-4" />}
-              </div>
-              <div className={`max-w-[80%] p-3 rounded-2xl text-xs leading-relaxed ${
-                msg.type === 'user'
-                  ? 'bg-blue-600 text-white rounded-tr-none'
-                  : msg.isError
-                    ? 'bg-rose-50 border border-rose-200 text-rose-900 rounded-tl-none shadow-sm'
-                    : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-sm'
-              }`}>
-                {msg.text}
-              </div>
-            </div>
-          ))}
-          {isLoading && (
-            <div className="flex gap-2 flex-row">
-              <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 bg-slate-200 text-slate-700">
-                <Bot className="w-4 h-4" />
-              </div>
-              <div className="p-3 rounded-2xl text-xs leading-relaxed bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-sm flex items-center gap-1">
-                <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></span>
-                <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></span>
-                <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></span>
-              </div>
-            </div>
-          )}
-          <div ref={messagesEndRef} />
-        </div>
-
-        {/* Quick Prompts */}
-        {messages.length === 1 && (
-          <div className="px-4 pb-2 bg-slate-50 flex flex-col gap-1.5 flex-shrink-0">
-            {ui.quickPrompts.map((prompt, i) => (
               <button
-                key={i}
-                type="button"
-                onClick={() => handleSend(prompt)}
-                disabled={isLoading}
-                className="text-left text-[11px] bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-slate-700 p-2 rounded-lg transition cursor-pointer disabled:opacity-50"
+                type="submit"
+                disabled={!input.trim() || isLoading}
+                aria-label="Send message"
+                className="min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-blue-600 text-white rounded-full hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex-shrink-0"
               >
-                {prompt}
+                <Send className="w-4 h-4" />
               </button>
-            ))}
+            </form>
           </div>
-        )}
-
-        {/* Disclaimer */}
-        <div className="px-4 py-2 bg-rose-50 border-t border-b border-rose-100 flex items-center gap-1.5 flex-shrink-0">
-          <AlertTriangle className="w-3 h-3 text-rose-600 flex-shrink-0" />
-          <span className="text-[9px] text-rose-700 font-semibold tracking-wide">{ui.disclaimer}</span>
         </div>
-
-        {/* Suggested Chips */}
-        {messages.length > 1 && (
-          <div className="px-3 pt-2 pb-1 bg-white flex items-center gap-2 overflow-x-auto no-scrollbar flex-shrink-0">
-            {ui.suggestedChips.map((chip, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => handleSend(chip)}
-                disabled={isLoading}
-                className="whitespace-nowrap text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 px-2.5 py-1 rounded-full transition cursor-pointer disabled:opacity-50"
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Voice Toast / Unsupported Browser Notice */}
-        {voiceToast && (
-          <div className="mx-3 mt-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-center justify-between gap-2 flex-shrink-0">
-            <span className="leading-snug">{voiceToast}</span>
-            <button
-              type="button"
-              onClick={() => setVoiceToast('')}
-              aria-label="Dismiss voice notice"
-              className="text-amber-700 hover:text-amber-950 p-0.5 rounded cursor-pointer flex-shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Input Area */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (isListening && recognitionRef.current) {
-              try {
-                recognitionRef.current.stop();
-              } catch {
-                // ignore
-              }
-            }
-            handleSend();
-          }}
-          className="p-2.5 sm:p-3 bg-white rounded-b-2xl flex items-center gap-2 flex-shrink-0"
-        >
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            disabled={isLoading}
-            placeholder={
-              isLoading
-                ? ui.loadingPlaceholder
-                : isListening
-                  ? ui.listeningPlaceholder
-                  : ui.placeholder
-            }
-            className="min-w-0 flex-1 min-h-[44px] bg-slate-100 border-none rounded-xl px-3.5 py-2 text-sm sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition disabled:opacity-50"
-          />
-          <button
-            type="button"
-            onClick={toggleVoiceInput}
-            disabled={isLoading}
-            title={
-              !SpeechRecognitionAPI
-                ? ui.voiceUnsupported
-                : isListening
-                  ? ui.voiceStopLabel
-                  : `${ui.voiceStartLabel} (${SPEECH_LOCALES[chatLang || lang || 'en'] || 'en-US'})`
-            }
-            aria-label={isListening ? ui.voiceStopLabel : ui.voiceStartLabel}
-            className={`relative min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center rounded-full transition cursor-pointer flex-shrink-0 disabled:opacity-50 ${
-              isListening
-                ? 'bg-rose-600 text-white ring-4 ring-rose-200 animate-pulse'
-                : !SpeechRecognitionAPI
-                  ? 'bg-slate-200 text-slate-500 hover:bg-slate-300'
-                  : 'bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-600'
-            }`}
-          >
-            {isListening && (
-              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 border border-white animate-ping" />
-            )}
-            {!SpeechRecognitionAPI ? (
-              <MicOff className="w-4 h-4" />
-            ) : (
-              <Mic className="w-4 h-4" />
-            )}
-          </button>
-          <button
-            type="submit"
-            disabled={!input.trim() || isLoading}
-            aria-label="Send message"
-            className="min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-blue-600 text-white rounded-full hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex-shrink-0"
-          >
-            <Send className="w-4 h-4" />
-          </button>
-        </form>
-      </div>
+      )}
     </>
   );
 }

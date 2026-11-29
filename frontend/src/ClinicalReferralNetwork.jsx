@@ -75,20 +75,20 @@ export default function ClinicalReferralNetwork({ lang = 'en' }) {
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
   return (
-    <div className="no-print bg-white border border-slate-200 rounded-2xl p-6 shadow-sm mb-8 space-y-6">
-      <div className="flex items-center gap-4 border-b border-slate-100 pb-4">
-        <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-          <Stethoscope className="w-6 h-6" />
+    <div className="no-print bg-white border border-slate-200 rounded-3xl p-4 shadow-xs space-y-4">
+      <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
+        <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl flex-shrink-0">
+          <Stethoscope className="w-5 h-5" />
         </div>
         <div>
-          <h3 className="text-xl font-black text-slate-900 tracking-tight">{t.title}</h3>
-          <p className="text-xs text-slate-500 font-medium mt-1">
+          <h3 className="text-base font-black text-slate-900 tracking-tight">{t.title}</h3>
+          <p className="text-[11px] text-slate-500 font-medium mt-0.5">
             {t.subtitle}
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-5">
         
         {/* Government Network */}
         <div className="space-y-4">
@@ -102,7 +102,7 @@ export default function ClinicalReferralNetwork({ lang = 'en' }) {
             </span>
           </div>
           
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {HOSPITALS.government.map((hospital, idx) => (
               <div key={idx} className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl hover:shadow-sm transition-shadow">
                 <h5 className="text-sm font-bold text-slate-800 flex items-start gap-2 leading-tight">
@@ -129,7 +129,7 @@ export default function ClinicalReferralNetwork({ lang = 'en' }) {
             </span>
           </div>
           
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {HOSPITALS.private.map((hospital, idx) => (
               <div key={idx} className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl hover:shadow-sm transition-shadow">
                 <h5 className="text-sm font-bold text-slate-800 flex items-start gap-2 leading-tight">

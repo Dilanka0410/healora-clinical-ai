@@ -1,2842 +1,719 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { jsPDF } from 'jspdf';
-import { 
-  Upload, AlertCircle, ShieldAlert, Sparkles, 
-  RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
-  Activity, Stethoscope, AlertTriangle,
-  Download, FileText, Scan, Layers, User, MapPin, Lock, ClipboardCheck,
-  Sun, Eye, Calendar, Droplets, Globe, Camera, Image as ImageIcon, History, Trash2, X, GitCompare, Play, LogOut, MessageCircle
+import {
+  Home,
+  Scan,
+  History,
+  MapPin,
+  User,
+  Globe,
+  X,
+  GitCompare,
+  Activity,
+  RefreshCw,
+  ClipboardCheck,
+  Play,
+  LogOut,
 } from 'lucide-react';
+import { LOGO_URL, modalT } from './data/clinicalData';
+import SplashScreen from './components/SplashScreen';
+import OnboardingScreen from './components/OnboardingScreen';
+import AuthScreen from './components/AuthScreen';
+import HomeTab from './components/HomeTab';
+import ScanTab from './components/ScanTab';
+import HistoryTab from './components/HistoryTab';
+import ClinicsTab from './components/ClinicsTab';
+import ProfileTab from './components/ProfileTab';
 import ClinicalChatbot from './ClinicalChatbot';
-import AnatomicalSkinMap from './AnatomicalSkinMap';
-import ClinicalReferralNetwork from './ClinicalReferralNetwork';
-import ClinicFinder from './ClinicFinder';
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
-const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
-const HERO_IMG = "https://i.pinimg.com/736x/6a/fd/8f/6afd8fe62c3a7c2a0014d894d3ced264.jpg";
-const DERM_SAMPLE_IMG = "https://i.pinimg.com/736x/3d/3f/15/3d3f152ae500a65d56f2c835548c21fd.jpg";
-const DOCTOR_IMG = "https://i.pinimg.com/236x/52/1d/e2/521de2127e545d5c24b22629544cafe6.jpg";
 
-const LOCALIZATIONS = [
-  { value: 'abdomen', en: 'Abdomen', si: 'උදරය', ta: 'வயிறு' },
-  { value: 'acral', en: 'Acral (Hands/Feet ends)', si: 'අත්/පාද කෙළවර', ta: 'கை/கால் முனைகள்' },
-  { value: 'back', en: 'Back', si: 'පිටුපස (කොන්ද)', ta: 'முதுகு' },
-  { value: 'chest', en: 'Chest', si: 'පපුව', ta: 'மார்பு' },
-  { value: 'ear', en: 'Ear', si: 'කන', ta: 'காது' },
-  { value: 'face', en: 'Face', si: 'මුහුණ', ta: 'முகம்' },
-  { value: 'foot', en: 'Foot', si: 'යටිපතුල / පාදය', ta: 'பாதம்' },
-  { value: 'genital', en: 'Genital', si: 'ප්‍රජනක ප්‍රදේශය', ta: 'மர்ம உறுப்பு பகுதி' },
-  { value: 'hand', en: 'Hand', si: 'අත', ta: 'கை' },
-  { value: 'lower extremity', en: 'Lower Extremity (Legs)', si: 'පාද (කකුල්)', ta: 'கீழ் மூட்டுகள் (கால்கள்)' },
-  { value: 'neck', en: 'Neck', si: 'බෙල්ල', ta: 'கழுத்து' },
-  { value: 'scalp', en: 'Scalp', si: 'හිස්කබල', ta: 'தலைப்பகுதி' },
-  { value: 'trunk', en: 'Trunk (Torso)', si: 'ශරීර බඳ', ta: 'உடல் நடுப்பகுதி' },
-  { value: 'unknown', en: 'Unknown', si: 'නොදන්නා ස්ථානයක්', ta: 'தெரியாத இடம்' },
-  { value: 'upper extremity', en: 'Upper Extremity (Arms)', si: 'බාහුව (අත්)', ta: 'மேல் மூட்டுகள் (கைகள்)' }
-];
+const SESSION_KEY = 'healora_session';
+const ONBOARDING_KEY = 'healora_onboarding_done';
+const HISTORY_KEY = 'healora_patient_history';
+const LANG_KEY = 'healora_lang';
+const ZERO_RETENTION_KEY = 'healora_zero_retention';
 
-const I18N = {
-  en: {
-    navDiag: "Diagnostics Suite",
-    navPrev: "Sun Defense",
-    navGuide: "ABCDE Protocol",
-    navCta: "Diagnostic Intake",
-    tagline: "CLINICAL TRIAGING ENGINE",
-    heroBadge: "Multimodal Clinical Triaging Assistant",
-    heroTitle1: "Clinical Precision for",
-    heroTitle2: "Skin Lesion Triaging",
-    heroDesc: "Healora processes dermoscopic scans alongside patient metadata (age, sex, anatomical site) to detect risk patterns early and provide evidence-based triage support.",
-    statModelAcc: "Model Accuracy",
-    statScreening: "Risk Screening",
-    statInstant: "Instant",
-    statTriage: "AI Triage Active",
-    heroCardTitle: "Automated Lesion Analysis",
-    heroCardSub: "Assisting Dermatological Evaluation",
-    intakeTitle: "Diagnostic Ingestion",
-    intakeStage: "Stage 1",
-    dermCapture: "Dermoscopy Capture",
-    loadSample: "Load Sample Lesion",
-    liveCamera: "Live Camera Scan",
-    uploadPlaceholder: "Upload Dermoscopy Scan",
-    uploadSubtext: "Accepts standard dermoscopy JPG or PNG",
-    replaceScan: "Click or Drop to Replace Scan",
-    patientAge: "Patient Age",
-    yearsOld: "Years",
-    bioSex: "Biological Sex",
-    sexMale: "Male",
-    sexFemale: "Female",
-    sexUnknown: "Unknown",
-    anatLoc: "Anatomical Localization",
-    runBtn: "Run Healora Diagnostic",
-    runningBtn: "Analyzing Lesion Spectrum...",
-    awaitingTitle: "Awaiting Dermoscopy Intake",
-    awaitingDesc: "Upload a skin lesion capture or click 'Load Sample Lesion' to run multimodal evaluation.",
-    dossierTitle: "CLINICAL DOSSIER",
-    dossierSub: "Automated Dermatological Evaluation Summary",
-    exportPdf: "Export PDF Report",
-    primaryClass: "Primary Classification",
-    matchScore: "Match",
-    diffSpectrum: "Differential Class Probabilities",
-    directivesTitle: "Recommended Clinical Directives",
-    disclaimer: "Disclaimer: This computer-assisted assessment generated by Healora AI is intended solely for clinical decision-support and triage prioritization. Histopathological biopsy remains the definitive diagnostic gold standard.",
-    historyTitle: "Recent Clinical Triage Registry",
-    historySub: "Evolution tracking stored in local session for longitudinal monitoring",
-    clearHistory: "Clear Registry",
-    noHistory: "No prior patient scans stored in local session.",
-    prevTag: "Preventative Dermatology",
-    prevTitle: "Universal Daily Skin Protection",
-    prevDesc: "Over 90% of non-melanoma and melanoma skin cancers are linked to cumulative UV radiation. Practice these daily rules.",
-    spfTitle: "Broad-Spectrum SPF 30+",
-    spfDesc: "Apply 30 minutes before sun exposure, and reapply every 2 hours, especially when sweating or swimming. Covers UVA and UVB rays.",
-    peakTitle: "Peak Hours Avoidance",
-    peakDesc: "UV rays are most concentrated between 10:00 AM and 4:00 PM. Seek shade, wear broad-brimmed hats, and use UV-blocking eyewear.",
-    examTitle: "Monthly Self-Exams",
-    examDesc: "Inspect your entire body, including between fingers, behind knees, and the scalp using a handheld mirror to catch new or changing spots.",
-    moistTitle: "Moisture & Barrier Care",
-    moistDesc: "Keep the skin stratum corneum hydrated with ceramides. Healthy, non-compromised skin resists environmental pathogens and UV-induced inflammation.",
-    abcdeTag: "Clinical Protocol",
-    abcdeTitle: "The ABCDE Melanoma Rules"
-  },
-  si: {
-    navDiag: "රෝග විනිශ්චය",
-    navPrev: "සම රැකවරණය",
-    navGuide: "ABCDE මූලධර්ම",
-    navCta: "පරීක්ෂාව අරඹන්න",
-    tagline: "සායනික වර්ගීකරණ පද්ධතිය",
-    heroBadge: "බහුවිධ සායනික වර්ගීකරණ සහායකයා",
-    heroTitle1: "චර්ම රෝග විනිශ්චය සඳහා",
-    heroTitle2: "සායනික නිවැරදිතාව",
-    heroDesc: "Healora පද්ධතිය මඟින් සමේ ඡායාරූප (Dermoscopy) සහ රෝගියාගේ තොරතුරු (වයස, ස්ත්‍රී/පුරුෂභාවය, ශරීරයේ ස්ථානය) එකවර විශ්ලේෂණය කර කල්තියා අවදානම් හඳුනාගනී.",
-    statModelAcc: "ආකෘති නිරවද්‍යතාව",
-    statScreening: "අවදානම් වර්ගීකරණය",
-    statInstant: "ක්ෂණික",
-    statTriage: "AI පද්ධතිය සක්‍රියයි",
-    heroCardTitle: "ස්වයංක්‍රීය ලප විශ්ලේෂණය",
-    heroCardSub: "චර්ම රෝග විශේෂඥ සහායක පද්ධතිය",
-    intakeTitle: "රෝග විනිශ්චය දත්ත ඇතුළත් කිරීම",
-    intakeStage: "පියවර 1",
-    dermCapture: "සමේ පින්තූරය (Dermoscopy Scan)",
-    loadSample: "ආදර්ශ පින්තූරයක්",
-    liveCamera: "කැමරාවෙන් ඡායාරූපයක් ගන්න",
-    uploadPlaceholder: "සමේ පින්තූරයක් Upload කරන්න",
-    uploadSubtext: "JPG හෝ PNG වර්ගයේ පින්තූර පමණි",
-    replaceScan: "වෙනත් පින්තූරයක් තේරීමට click කරන්න",
-    patientAge: "රෝගියාගේ වයස",
-    yearsOld: "වසර",
-    bioSex: "ස්ත්‍රී / පුරුෂ භාවය",
-    sexMale: "පුරුෂ (Male)",
-    sexFemale: "ස්ත්‍රී (Female)",
-    sexUnknown: "නොදන්නා (Unknown)",
-    anatLoc: "ලපය පිහිටි ශරීර ප්‍රදේශය",
-    runBtn: "Healora පරීක්ෂාව සිදුකරන්න",
-    runningBtn: "දත්ත විශ්ලේෂණය වෙමින් පවතී...",
-    awaitingTitle: "සමේ ඡායාරූපයක් ඇතුළත් කර නොමැත",
-    awaitingDesc: "විශ්ලේෂණය ආරම්භ කිරීම සඳහා සමේ පින්තූරයක් upload කරන්න හෝ 'ආදර්ශ පින්තූරයක්' ඔබන්න.",
-    dossierTitle: "සායනික වාර්තාව",
-    dossierSub: "ස්වයංක්‍රීය චර්ම රෝග තක්සේරු සාරාංශය",
-    exportPdf: "PDF වාර්තාව ලබාගන්න",
-    primaryClass: "ප්‍රධාන රෝග විනිශ්චය",
-    matchScore: "ගැළපීම",
-    diffSpectrum: "අනෙකුත් රෝග සම්භාවිතා ප්‍රතිශතයන්",
-    directivesTitle: "වෛද්‍ය උපදෙස් සහ නිර්දේශ",
-    disclaimer: "වියාචනය: මෙම Healora AI පද්ධතිය වෛද්‍යවරුන්ගේ තීරණ ගැනීම පහසු කිරීම (Clinical Decision Support) සඳහා පමණි. බයොප්සි (Biopsy) පරීක්ෂණය අවසාන සහ ස්ථිර රෝග විනිශ්චය වේ.",
-    historyTitle: "රෝගීන්ගේ පරීක්ෂණ ඉතිහාසය",
-    historySub: "ලපයේ වෙනස්වීම් (Evolving) නිරීක්ෂණය සඳහා LocalStorage හි තැන්පත් කර ඇත",
-    clearHistory: "ඉතිහාසය මකන්න",
-    noHistory: "පෙර පරීක්ෂා කළ වාර්තා කිසිවක් නැත.",
-    prevTag: "වැළැක්වීමේ චර්මවේදය",
-    prevTitle: "දෛනික සම ආරක්ෂණ පිළිවෙත්",
-    prevDesc: "සමේ පිළිකා වලින් 90% කට වඩා සූර්යාලෝකයේ පාරජම්බුල (UV) කිරණ නිසා හටගනී. මෙම නීති අනුගමනය කරන්න.",
-    spfTitle: "SPF 30+ සන්ස්ක්‍රීන් භාවිතය",
-    spfDesc: "අව්වට යාමට විනාඩි 30කට පෙර ආලේප කරන්න. විශේෂයෙන් දහඩිය දමන විට හෝ පිහිනන විට සෑම පැය 2කට වරක් නැවත ආලේප කරන්න.",
-    peakTitle: "දැඩි හිරු රශ්මියෙන් වැළකීම",
-    peakDesc: "උදෑසන 10:00 සිට සවස 4:00 දක්වා UV කිරණ තීව්‍ර වේ. සෙවණේ රැඳෙන්න, තොප්පි සහ UV ආරක්ෂිත අව් කණ්ණාඩි පළඳින්න.",
-    examTitle: "මාසික ස්වයං පරීක්ෂාව",
-    examDesc: "ඇඟිලි කරු, දණහිස් පිටුපස සහ හිස්කබල ඇතුළුව මුළු සිරුරම කණ්ණාඩියකින් පරීක්ෂා කර අලුත් හෝ වෙනස් වන ලප හඳුනාගන්න.",
-    moistTitle: "සමේ තෙතමනය රැකගැනීම",
-    moistDesc: "සම නිරෝගීව හා තෙතමනය සහිතව තබාගන්න. සවිමත් සම මඟින් බාහිර විෂබීජ සහ UV මඟින් ඇතිවන දැවිල්ල අවම කරයි.",
-    abcdeTag: "සායනික ක්‍රමවේදය",
-    abcdeTitle: "මෙලනෝමා හඳුනාගැනීමේ ABCDE නීතිය"
-  },
-  ta: {
-    navDiag: "நோய் கண்டறிதல்",
-    navPrev: "தோல் பாதுகாப்பு",
-    navGuide: "ABCDE விதிமுறைகள்",
-    navCta: "பரிசோதனையை தொடங்கவும்",
-    tagline: "மருத்துவ வகைப்படுத்தல் தளம்",
-    heroBadge: "பலதரவு மருத்துவ வகைப்படுத்தல் உதவியாளர்",
-    heroTitle1: "தோல் நோய் கண்டறிதலில்",
-    heroTitle2: "மருத்துவ துல்லியம்",
-    heroDesc: "ஹீலோரா தோல் படங்களையும் (Dermoscopy) நோயாளியின் விபரங்களையும் (வயது, பாலினம், உடற்பகுதி) ஒருங்கிணைத்து ஆரம்ப நிலையிலேயே அபாயங்களை கண்டறிகிறது.",
-    statModelAcc: "துல்லியத்தன்மை",
-    statScreening: "அபாய வகைப்படுத்தல்",
-    statInstant: "உடனடி",
-    statTriage: "AI அமைப்பு இயங்குகிறது",
-    heroCardTitle: "தானியங்கி தோல் பகுப்பாய்வு",
-    heroCardSub: "தோல் நோய் மருத்துவ உதவியாளர்",
-    intakeTitle: "நோயாளி தரவு உள்ளீடு",
-    intakeStage: "படி 1",
-    dermCapture: "தோல் புகைப்படம் (Dermoscopy)",
-    loadSample: "மாதிரி புகைப்படம்",
-    liveCamera: "நேரடி கேமரா",
-    uploadPlaceholder: "தோல் புகைப்படத்தை பதிவேற்றவும்",
-    uploadSubtext: "JPG அல்லது PNG வடிவ படங்கள் மட்டும்",
-    replaceScan: "படத்தை மாற்ற கிளிக் செய்யவும்",
-    patientAge: "நோயாளியின் வயது",
-    yearsOld: "வயது",
-    bioSex: "பாலினம்",
-    sexMale: "ஆண் (Male)",
-    sexFemale: "பெண் (Female)",
-    sexUnknown: "தெரியவில்லை (Unknown)",
-    anatLoc: "தோல் பாதிப்பு உள்ள இடம்",
-    runBtn: "ஹீலோரா பரிசோதனையை தொடங்கு",
-    runningBtn: "தரவுகள் பகுப்பாய்வு செய்யப்படுகின்றன...",
-    awaitingTitle: "தோல் புகைப்படம் உள்ளிடப்படவில்லை",
-    awaitingDesc: "பகுப்பாய்வு செய்ய தோல் புகைப்படத்தை பதிவேற்றவும் அல்லது 'மாதிரி புகைப்படம்' என்பதை அழுத்தவும்.",
-    dossierTitle: "மருத்துவ அறிக்கை",
-    dossierSub: "தானியங்கி தோல் நோய் மதிப்பீட்டு சுருக்கம்",
-    exportPdf: "PDF அறிக்கையைப் பெறுக",
-    primaryClass: "முதன்மை நோய் கண்டறிதல்",
-    matchScore: "பொருத்தம்",
-    diffSpectrum: "பிற நோய் நிகழ்தகவு சதவீதங்கள்",
-    directivesTitle: "மருத்துவ ஆலோசனைகள் மற்றும் வழிகாட்டல்கள்",
-    disclaimer: "பொறுப்புத்துறப்பு: இந்த Healora AI அமைப்பு மருத்துவர்களின் முடிவெடுக்கும் உதவிக்காக (CDSS) மட்டுமே. பயாப்ஸி (Biopsy) பரிசோதனையே இறுதியான மற்றும் உறுதியான மருத்துவ முடிவாகும்.",
-    historyTitle: "சமீபத்திய மருத்துவ பதிவு",
-    historySub: "மாற்றங்களை கண்காணிக்க LocalStorage இல் சேமிக்கப்பட்டுள்ளது",
-    clearHistory: "பதிவை அழிக்கவும்",
-    noHistory: "முந்தைய பதிவுகள் எதுவும் இல்லை.",
-    prevTag: "தடுப்பு தோல் மருத்துவம்",
-    prevTitle: "தினசரி தோல் பாதுகாப்பு வழிமுறைகள்",
-    prevDesc: "தோல் புற்றுநோய்களில் 90% க்கும் அதிகமானவை சூரியனின் UV கதிர்களால் ஏற்படுகின்றன. இந்த விதிகளைப் பின்பற்றுங்கள்.",
-    spfTitle: "SPF 30+ சன்ஸ்கிரீன் பயன்பாடு",
-    spfDesc: "வெயிலில் செல்வதற்கு 30 நிமிடங்களுக்கு முன் பூசவும். வியர்க்கும்போது அல்லது நீந்தும்போது ஒவ்வொரு 2 மணிநேரத்திற்கும் மீண்டும் பூசவும்.",
-    peakTitle: "கடும் வெயிலைத் தவிர்த்தல்",
-    peakDesc: "காலை 10:00 மணி முதல் மாலை 4:00 மணி வரை UV கதிர்கள் தீவிரமாக இருக்கும். நிழலில் இருங்கள், தொப்பிகளை அணியுங்கள்.",
-    examTitle: "மாதாந்திர சுய பரிசோதனை",
-    examDesc: "கை, கால் விரல்களுக்கு நடுவில் மற்றும் தலைப்பகுதி உட்பட முழு உடலையும் கண்ணாடியில் பார்த்து புதிய மாற்றங்களை கவனிக்கவும்.",
-    moistTitle: "தோலின் ஈரப்பதத்தைப் பாதுகாத்தல்",
-    moistDesc: "தோலை ஈரப்பதத்துடன் வைத்திருங்கள். ஆரோக்கியமான தோல் வெளிக்கிருமிகள் மற்றும் UV கதிர் பாதிப்புகளைத் தடுக்க உதவுகிறது.",
-    abcdeTag: "மருத்துவ வழிமுறை",
-    abcdeTitle: "மெலனோமாவைக் கண்டறியும் ABCDE விதிகள்"
-  }
-};
-
-const modalT = {
-  en: {
-    title: "Longitudinal Evolution Comparison (ABCDE 'E' Metric)",
-    subtitle: "Side-by-side temporal analysis of lesion progression over time.",
-    baseline: "BASELINE SCAN",
-    current: "CURRENT ASSESSMENT",
-    currentTag: "September 2026 (Current)",
-    diameter: "DIAMETER",
-    confidence: "CONFIDENCE",
-    morphTitle: "Morphological Shift Analysis",
-    surfaceChange: "SURFACE AREA CHANGE",
-    colorDelta: "COLOR SYMMETRY DELTA",
-    clinicalEvo: "CLINICAL EVOLUTION",
-    benignTag: "Benign Stability",
-    stableColor: "Stable Pigment Distribution",
-    noAtypia: "No Rapid Atypia Detected",
-    close: "Close Comparison"
-  },
-  si: {
-    title: "කාලීන වර්ධන සැසඳීම (ABCDE 'E' නිර්ණායකය)",
-    subtitle: "කාලයත් සමඟ ලපයේ සිදුවන වෙනස්කම් පිලිබඳ පැතිකඩ විශ්ලේෂණය.",
-    baseline: "පෙර ස්කෑන් පරීක්ෂණය",
-    current: "වර්තමාන තක්සේරුව",
-    currentTag: "සැප්තැම්බර් 2026 (වත්මන්)",
-    diameter: "විෂ්කම්භය",
-    confidence: "විශ්වාසනීයත්වය",
-    morphTitle: "රූපවිද්‍යාත්මක විචල්‍ය විශ්ලේෂණය",
-    surfaceChange: "මතුපිට වර්ගඵලයේ වෙනස",
-    colorDelta: "වර්ණ සමමිතිකතාව",
-    clinicalEvo: "සායනික පරිණාමය",
-    benignTag: "හානිකර නොවන ස්ථාවරත්වය",
-    stableColor: "ස්ථාවර වර්ණක ව්‍යාප්තිය",
-    noAtypia: "හදිසි අවදානම් වෙනස්කම් නොමැත",
-    close: "සැසඳීම වසන්න"
-  },
-  ta: {
-    title: "நீள்வெட்டு பரிணாம ஒப்பீடு (ABCDE 'E' அளவீடு)",
-    subtitle: "காலப்போக்கில் தழும்பின் மாற்றங்களை பக்கவாட்டில் ஒப்பீடு செய்தல்.",
-    baseline: "முந்தைய பரிசோதனை",
-    current: "தற்போதைய மதிப்பீடு",
-    currentTag: "செப்டம்பர் 2026 (தற்போதைய)",
-    diameter: "விட்டம்",
-    confidence: "நம்பகத்தன்மை",
-    morphTitle: "உருவ மாற்ற பகுப்பாய்வு",
-    surfaceChange: "மேற்பரப்பு பரப்பளவு மாற்றம்",
-    colorDelta: "நிற சமச்சீர்மை",
-    clinicalEvo: "மருத்துவ பரிணாமம்",
-    benignTag: "தீங்கற்ற நிலைத்தன்மை",
-    stableColor: "நிலையான நிறமி பரவல்",
-    noAtypia: "வேகமான மாற்றங்கள் கண்டறியப்படவில்லை",
-    close: "மூடுக"
-  }
-};
-
-const SYMPTOM_I18N = {
-  en: {
-    sectionTitle: "ABCDE Clinical Symptom Intake",
-    sectionSubtitle: "Optional symptom context for triage escalation",
-    toggleShow: "Show",
-    toggleHide: "Hide",
-    qEvolving: "Rapidly changing in size, shape, or color?",
-    qBleeding: "Bleeding, oozing, or crusting?",
-    qItchy: "Persistent itching or pain?",
-    qDuration: "Duration",
-    durations: [
-      { value: "Less than 1 month", label: "Less than 1 month" },
-      { value: "1–6 months", label: "1–6 months" },
-      { value: "More than 6 months", label: "More than 6 months" }
-    ],
-    redFlagsEscalatedTitle: "Urgent Symptom Escalation — Clinical Red Flags Detected",
-    redFlagsNoteTitle: "Reported Clinical Symptoms"
-  },
-  si: {
-    sectionTitle: "ABCDE සායනික රෝග ලක්ෂණ පිරික්සුම",
-    sectionSubtitle: "අවදානම් තක්සේරුව සඳහා අමතර රෝග ලක්ෂණ",
-    toggleShow: "පෙන්වන්න",
-    toggleHide: "සඟවන්න",
-    qEvolving: "ප්‍රමාණය, හැඩය හෝ වර්ණය වේගයෙන් වෙනස් වේද?",
-    qBleeding: "ලේ ගැලීමක්, ස්‍රාවයක් හෝ කබොල්ලක් ඇතිවේද?",
-    qItchy: "දිගටම පවතින කැසීමක් හෝ වේදනාවක් ඇතිද?",
-    qDuration: "පවතින කාලසීමාව",
-    durations: [
-      { value: "Less than 1 month", label: "මාස 1කට අඩු" },
-      { value: "1–6 months", label: "මාස 1–6" },
-      { value: "More than 6 months", label: "මාස 6කට වැඩි" }
-    ],
-    redFlagsEscalatedTitle: "හදිසි රෝග ලක්ෂණ ඉහළ නැංවීම — සායනික අවදානම් සලකුණු",
-    redFlagsNoteTitle: "වාර්තා කළ සායනික රෝග ලක්ෂණ"
-  },
-  ta: {
-    sectionTitle: "ABCDE மருத்துவ அறிகுறி சரிபார்ப்பு",
-    sectionSubtitle: "அபாய முன்னுரிமைக்கான கூடுதல் அறிகுறி விவரங்கள்",
-    toggleShow: "காட்டு",
-    toggleHide: "மறை",
-    qEvolving: "அளவு, வடிவம் அல்லது நிறத்தில் விரைவான மாற்றம் உள்ளதா?",
-    qBleeding: "ரத்தப்போக்கு, திரவம் கசிதல் அல்லது பொருக்கு உள்ளதா?",
-    qItchy: "தொடர்ச்சியான அரிப்பு அல்லது வலி உள்ளதா?",
-    qDuration: "கால அளவு",
-    durations: [
-      { value: "Less than 1 month", label: "1 மாதத்திற்கு குறைவு" },
-      { value: "1–6 months", label: "1–6 மாதங்கள்" },
-      { value: "More than 6 months", label: "6 மாதங்களுக்கு மேல்" }
-    ],
-    redFlagsEscalatedTitle: "அவசர அறிகுறி முன்னுரிமை — மருத்துவ அபாய அறிகுறிகள்",
-    redFlagsNoteTitle: "தெரிவிக்கப்பட்ட மருத்துவ அறிகுறிகள்"
-  }
+const TAB_LABELS = {
+  en: { home: 'Home', scan: 'Scan', history: 'History', clinics: 'Clinics', profile: 'Profile' },
+  si: { home: 'මුල් පිටුව', scan: 'ස්කෑන්', history: 'ඉතිහාසය', clinics: 'සායන', profile: 'පැතිකඩ' },
+  ta: { home: 'முகப்பு', scan: 'ஸ்கேன்', history: 'வரலாறு', clinics: 'மருத்துவமனை', profile: 'சுயவிவரம்' },
 };
 
 export default function App() {
-  const [lang, setLang] = useState('en');
-  const t = I18N[lang];
-  const modalLabels = modalT[lang] || modalT.en;
-  const symptomT = SYMPTOM_I18N[lang] || SYMPTOM_I18N.en;
+  const [lang, setLang] = useState(() => localStorage.getItem(LANG_KEY) || 'en');
+  const [screen, setScreen] = useState('splash'); // 'splash' | 'onboarding' | 'auth' | 'app'
+  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'scan' | 'history' | 'clinics' | 'profile'
 
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState(null);
-  const [patientId, setPatientId] = useState("PAT-2026-" + Math.floor(1000 + Math.random() * 9000));
-  const [age, setAge] = useState(48);
-  const [sex, setSex] = useState('male');
-  const [loc, setLoc] = useState('back');
-  const [isEvolving, setIsEvolving] = useState(false);
-  const [isBleeding, setIsBleeding] = useState(false);
-  const [isItchy, setIsItchy] = useState(false);
-  const [duration, setDuration] = useState('Less than 1 month');
-  const [showSymptoms, setShowSymptoms] = useState(true);
-  const [loading, setLoading] = useState(false);
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SESSION_KEY);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [historyList, setHistoryList] = useState(() => {
+    try {
+      const saved = localStorage.getItem(HISTORY_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [zeroRetention, setZeroRetention] = useState(() => {
+    const saved = localStorage.getItem(ZERO_RETENTION_KEY);
+    return saved === null ? true : saved === 'true';
+  });
+
+  // Active scan state shared between ScanTab, ClinicalChatbot, and Compare Modal
   const [result, setResult] = useState(null);
-  const [scanMeta, setScanMeta] = useState(null);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-  const [error, setError] = useState(null);
-  const [qualityWarning, setQualityWarning] = useState(null);
-  const [canForceScan, setCanForceScan] = useState(false);
+  const [preview, setPreview] = useState(null);
 
-  // Live Camera & Video Modal States
-  const [showCameraModal, setShowCameraModal] = useState(false);
-  const [videoStream, setVideoStream] = useState(null);
+  // Chatbot bottom sheet controlled state
+  const [isChatOpen, setIsChatOpen] = useState(false);
+
+  // Video walkthrough modal
   const [showVideoModal, setShowVideoModal] = useState(false);
 
-  // LocalStorage Registry & Comparison States
-  const [historyList, setHistoryList] = useState([]);
-  const [showCompareModal, setShowCompareModal] = useState(false);
-  const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
-  const fileInputRef = useRef(null);
-  const cameraInputRef = useRef(null);
-  const galleryInputRef = useRef(null);
-  const [isAnalyzingCustomScan, setIsAnalyzingCustomScan] = useState(false);
-
-
-  // Auth & Session States
-  const [currentUser, setCurrentUser] = useState(null);
-  const [showAuthModal, setShowAuthModal] = useState(false);
-  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
-
-  // Clinician Second-Opinion Review States
-  const [clinicianMode, setClinicianMode] = useState(false);
+  // Clinician Second-Opinion Review Drawer states
   const [showClinicianDrawer, setShowClinicianDrawer] = useState(false);
   const [clinicianStatus, setClinicianStatus] = useState('AI Screening Confirmed');
   const [clinicianNotes, setClinicianNotes] = useState('');
   const [clinicianReviewer, setClinicianReviewer] = useState('');
   const [clinicianSaved, setClinicianSaved] = useState(false);
 
+  // Longitudinal Evolution Comparison Modal states
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
+  const [isAnalyzingCustomScan, setIsAnalyzingCustomScan] = useState(false);
+  const compareFileInputRef = useRef(null);
+
   useEffect(() => {
-    const session = localStorage.getItem('healora_session');
-    if (session) setCurrentUser(JSON.parse(session));
+    localStorage.setItem(LANG_KEY, lang);
+  }, [lang]);
 
-    const saved = localStorage.getItem('healora_patient_history');
-    if (saved) {
-      try {
-        setHistoryList(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to load history", e);
-      }
-    }
-  }, []);
+  useEffect(() => {
+    localStorage.setItem(ZERO_RETENTION_KEY, String(zeroRetention));
+  }, [zeroRetention]);
 
-  const [authName, setAuthName] = useState('');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-
-  const handleLogin = (e) => {
-    e.preventDefault();
-    if (!authEmail) return;
-    
-    let finalName = authName.trim();
-    if (!finalName) {
-      const prefix = authEmail.split('@')[0];
-      finalName = prefix
-        .replace(/[._-]/g, ' ')
-        .replace(/\b\w/g, char => char.toUpperCase());
-    }
-
-    let role = 'Patient';
-    if (authEmail.includes('dr.') || authEmail.includes('doctor') || authEmail.includes('clinician')) {
-      role = 'Consultant Dermatologist';
-    }
-    
-    const user = { name: finalName, role: role, email: authEmail };
-    
-    setCurrentUser(user);
-    localStorage.setItem('healora_session', JSON.stringify(user));
-    setShowAuthModal(false);
-    setAuthEmail('');
-    setAuthPassword('');
-    setAuthName('');
-  };
-
-  const prefillDemo = (role) => {
-    if (role === 'clinician') {
-      setAuthName('Dr. Nuwan Perera (MD)');
-      setAuthEmail('dr.perera@healora.org');
-      setAuthPassword('demo_password_123');
+  const handleSplashComplete = () => {
+    if (currentUser) {
+      setScreen('app');
+    } else if (localStorage.getItem(ONBOARDING_KEY) === 'true') {
+      setScreen('auth');
     } else {
-      setAuthName('Kasun Jayawardena');
-      setAuthEmail('patient@demo.com');
-      setAuthPassword('demo_password_123');
+      setScreen('onboarding');
     }
   };
 
-  const logout = () => {
+  const handleOnboardingComplete = () => {
+    localStorage.setItem(ONBOARDING_KEY, 'true');
+    setScreen(currentUser ? 'app' : 'auth');
+  };
+
+  const handleAuthenticated = (user) => {
+    setCurrentUser(user);
+    localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+    setActiveTab('home');
+    setScreen('app');
+  };
+
+  const handleLogout = () => {
     setCurrentUser(null);
-    localStorage.removeItem('healora_session');
+    localStorage.removeItem(SESSION_KEY);
+    setResult(null);
+    setPreview(null);
+    setIsChatOpen(false);
+    setScreen('auth');
   };
 
-  const startCamera = async () => {
-    if (!currentUser) {
-      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
-      setShowAuthModal(true);
-      return;
-    }
+  const handleUpdateDistrict = (districtId) => {
+    if (!currentUser) return;
+    const updated = { ...currentUser, district: districtId };
+    setCurrentUser(updated);
+    localStorage.setItem(SESSION_KEY, JSON.stringify(updated));
+  };
+
+  const persistHistory = (items) => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } 
-      });
-      setVideoStream(stream);
-      setShowCameraModal(true);
-    } catch (err) {
-      alert("Camera access denied or unavailable: " + err.message);
-    }
-  };
-
-  const stopCamera = () => {
-    if (videoStream) {
-      videoStream.getTracks().forEach(track => track.stop());
-      setVideoStream(null);
-    }
-    setShowCameraModal(false);
-  };
-
-  const captureFromVideo = () => {
-    if (!currentUser) {
-      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
-      setShowAuthModal(true);
-      stopCamera();
-      return;
-    }
-
-    const videoEl = document.getElementById('webcam-feed');
-    if (!videoEl) return;
-    
-    const canvas = document.createElement('canvas');
-    const width = videoEl.videoWidth || 640;
-    const height = videoEl.videoHeight || 480;
-    const size = Math.min(width, height);
-    
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-
-    const startX = (width - size) / 2;
-    const startY = (height - size) / 2;
-
-    ctx.drawImage(videoEl, startX, startY, size, size, 0, 0, size, size);
-
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const capturedFile = new File([blob], `live_lesion_${Date.now()}.jpg`, { type: 'image/jpeg' });
-      setFile(capturedFile);
-      setPreview(URL.createObjectURL(capturedFile));
-      setResult(null);
-      setError(null);
-      setQualityWarning(null);
-      setCanForceScan(false);
-      stopCamera();
-    }, 'image/jpeg', 0.95);
-  };
-
-  const handleImageChange = (e) => {
-    if (!currentUser) {
-      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
-      setShowAuthModal(true);
-      e.target.value = '';
-      return;
-    }
-
-    const selected = e.target.files?.[0];
-    if (selected) {
-      setFile(selected);
-      setPreview(URL.createObjectURL(selected));
-      setResult(null);
-      setError(null);
-      setQualityWarning(null);
-      setCanForceScan(false);
-    }
-    e.target.value = '';
-  };
-
-  const openImageInput = (inputRef) => {
-    if (!currentUser) {
-      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
-      setShowAuthModal(true);
-      return;
-    }
-    inputRef.current?.click();
-  };
-
-  const submitDiagnostic = async (forceScan = false) => {
-    if (!currentUser) {
-      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
-      setShowAuthModal(true);
-      return;
-    }
-
-    if (!file) {
-      const errs = {
-        en: "Please load or capture a dermoscopic scan before initiating analysis.",
-        si: "විශ්ලේෂණය ආරම්භ කිරීමට පෙර කරුණාකර සමේ ඡායාරූපයක් ලබාදෙන්න.",
-        ta: "பகுப்பாய்வைத் தொடங்குவதற்கு முன் தோல் புகைப்படத்தை உள்ளிடவும்."
-      };
-      setError(errs[lang]);
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    setQualityWarning(null);
-    setCanForceScan(false);
-
-    const formData = new FormData();
-    formData.append('image', file);
-    formData.append('age', age);
-    formData.append('sex', sex);
-    formData.append('localization', loc);
-    formData.append('is_evolving', String(isEvolving));
-    formData.append('is_bleeding', String(isBleeding));
-    formData.append('is_itchy', String(isItchy));
-    formData.append('duration', duration);
-    formData.append('force_scan', String(forceScan));
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/predict`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      let data = null;
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
+    } catch {
+      // Fallback: strip image previews if localStorage quota is exceeded
+      const compact = items.map((entry) => ({ ...entry, imagePreview: null }));
       try {
-        data = await res.json();
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(compact));
       } catch {
-        data = null;
+        // ignore storage failure
       }
-
-      if (!res.ok) {
-        const detail = data?.detail || data?.error || "Diagnostic engine returned an error.";
-        setResult(null);
-        if (res.status === 400) {
-          setCanForceScan(true);
-        }
-        if (/blurry|well-focused/i.test(detail)) {
-          setQualityWarning({ type: 'blur', message: detail });
-          return;
-        }
-        if (/glare|excessive lighting|flash|overexpos/i.test(detail)) {
-          setQualityWarning({ type: 'glare', message: detail });
-          return;
-        }
-        throw new Error(detail);
-      }
-      const scanTimestamp = new Date().toLocaleString();
-      const uniqueRefId = `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      setScanMeta({ refId: uniqueRefId, timestamp: scanTimestamp });
-      setCanForceScan(false);
-      setResult(data);
-
-      if (!data.prediction.is_inconclusive) {
-        const newEntry = {
-          id: patientId,
-          date: new Date().toLocaleDateString('en-CA'),
-          timestamp: Date.now(),
-          age: age,
-          sex: sex,
-          loc: loc,
-          userEmail: currentUser ? currentUser.email : 'guest',
-          diagnosis: data.prediction.diagnosis,
-          code: data.prediction.code,
-          confidence: data.prediction.confidence,
-          risk: data.prediction.risk_level,
-          imagePreview: preview
-        };
-        const updated = [newEntry, ...historyList.slice(0, 9)];
-        setHistoryList(updated);
-        localStorage.setItem('healora_patient_history', JSON.stringify(updated));
-      }
-
-    } catch (err) {
-      const genericErr = {
-        en: "Failed to establish a connection with Healora Engine.",
-        si: "Healora පද්ධතිය සමඟ සම්බන්ධතාව අසාර්ථක විය.",
-        ta: "ஹீலோரா தொகுதியுடன் இணைக்க முடியவில்லை."
-      };
-      setError(err.message || genericErr[lang]);
-    } finally {
-      setLoading(false);
     }
   };
 
-  const handleAnalyze = (e) => {
-    e.preventDefault();
-    submitDiagnostic(false);
-  };
-
-  const clearHistory = () => {
-    localStorage.removeItem('healora_patient_history');
-    setHistoryList([]);
-  };
-
-  const loadImageForPdf = (src) =>
-    new Promise((resolve) => {
-      if (!src) return resolve(null);
-      const img = new Image();
-      if (!src.startsWith('data:') && !src.startsWith('blob:')) {
-        img.crossOrigin = 'anonymous';
-      }
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = img.naturalWidth || 224;
-          canvas.height = img.naturalHeight || 224;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0);
-          resolve(canvas.toDataURL('image/jpeg', 0.92));
-        } catch {
-          resolve(null);
-        }
-      };
-      img.onerror = () => resolve(null);
-      img.src = src;
+  const handleSaveHistoryEntry = (newEntry) => {
+    setHistoryList((prev) => {
+      const updated = [newEntry, ...prev].slice(0, 20);
+      persistHistory(updated);
+      return updated;
     });
-
-  const handleDownloadReferralPdf = async () => {
-    if (!result || isGeneratingPdf) return;
-    setIsGeneratingPdf(true);
-
-    try {
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pageW = 210;
-      const margin = 14;
-      const contentW = pageW - margin * 2;
-      const refId = scanMeta?.refId || `${patientId}-${Date.now().toString().slice(-4)}`;
-      const timestamp = scanMeta?.timestamp || new Date().toLocaleString();
-
-      // Header Banner
-      doc.setFillColor(30, 58, 138);
-      doc.rect(0, 0, pageW, 27, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.text('Healora PRO Clinical Triage Summary', margin, 11.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.text('Multimodal Dermoscopic AI Decision-Support & Specialist Referral Report', margin, 17.5);
-      doc.setFontSize(8);
-      doc.text(`Scan Ref ID: ${refId}`, pageW - margin, 11.5, { align: 'right' });
-      doc.text(`Timestamp: ${timestamp}`, pageW - margin, 17.5, { align: 'right' });
-
-      let y = 33;
-
-      // Section 1: Patient Metadata & ABCDE Symptom Flags
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(203, 213, 225);
-      doc.roundedRect(margin, y, contentW, 30, 2, 2, 'FD');
-
-      doc.setTextColor(30, 41, 59);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.text('1. PATIENT METADATA & ABCDE SYMPTOM INTAKE', margin + 3.5, y + 6);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      const locLabel = LOCALIZATIONS.find((item) => item.value === loc)?.en || loc;
-      const sexLabel = sex === 'male' ? 'Male' : sex === 'female' ? 'Female' : 'Unknown';
-      doc.text(`Patient ID: ${patientId}`, margin + 3.5, y + 12.5);
-      doc.text(`Age: ${age} yrs`, margin + 3.5, y + 18);
-      doc.text(`Biological Sex: ${sexLabel}`, margin + 3.5, y + 23.5);
-      doc.text(`Anatomical Site: ${locLabel}`, margin + 52, y + 12.5);
-      doc.text(`Symptom Duration: ${duration}`, margin + 52, y + 18);
-
-      const midX = margin + 108;
-      doc.setFont('helvetica', 'bold');
-      doc.text('ABCDE Symptom Flags:', midX, y + 12.5);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`• Rapidly Evolving (Size/Shape/Color): ${isEvolving ? 'YES' : 'No'}`, midX, y + 18);
-      doc.text(`• Bleeding / Oozing / Crusting: ${isBleeding ? 'YES' : 'No'}`, midX, y + 23.5);
-      doc.text(`• Persistent Itching / Pain: ${isItchy ? 'YES' : 'No'}`, midX, y + 28.5);
-
-      y += 34;
-
-      // Optional Red Flag Escalation Strip
-      if (Array.isArray(result.clinical_red_flags) && result.clinical_red_flags.length > 0) {
-        const isEsc = Boolean(result.prediction.symptom_escalated);
-        doc.setFillColor(isEsc ? 254 : 255, isEsc ? 242 : 251, isEsc ? 242 : 235);
-        doc.setDrawColor(isEsc ? 248 : 251, isEsc ? 113 : 191, isEsc ? 113 : 36);
-        const flagText = result.clinical_red_flags.join(' | ');
-        const wrappedFlags = doc.splitTextToSize(`Clinical Red Flags: ${flagText}`, contentW - 7);
-        const boxH = Math.max(10, wrappedFlags.length * 4 + 4);
-        doc.roundedRect(margin, y, contentW, boxH, 1.5, 1.5, 'FD');
-        doc.setTextColor(isEsc ? 153 : 146, isEsc ? 27 : 64, isEsc ? 27 : 14);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.8);
-        doc.text(wrappedFlags, margin + 3.5, y + 5);
-        y += boxH + 4;
-      }
-
-      // Section 2: AI Diagnostic Assessment
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(203, 213, 225);
-      doc.roundedRect(margin, y, contentW, 56, 2, 2, 'FD');
-
-      doc.setTextColor(30, 41, 59);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.text('2. AI DIAGNOSTIC ASSESSMENT (DenseNet-121 Multimodal)', margin + 3.5, y + 6);
-
-      const riskStr = result.prediction.risk_level || '';
-      if (/Critical|High/i.test(riskStr)) {
-        doc.setTextColor(185, 28, 28);
-      } else if (/Moderate|Inconclusive/i.test(riskStr)) {
-        doc.setTextColor(180, 83, 9);
-      } else {
-        doc.setTextColor(4, 120, 87);
-      }
-
-      doc.setFontSize(11);
-      doc.text(
-        `Predicted Class: ${result.prediction.diagnosis} (${result.prediction.code.toUpperCase()})`,
-        margin + 3.5,
-        y + 13
-      );
-      doc.setFontSize(9);
-      doc.text(`Risk Stratification Tier: ${riskStr}`, margin + 3.5, y + 18.5);
-      doc.setTextColor(30, 41, 59);
-      doc.text(`Model Confidence Score: ${result.prediction.confidence}%`, pageW - margin - 3.5, y + 13, {
-        align: 'right'
-      });
-
-      // Class Probability Breakdown
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      doc.setTextColor(71, 85, 105);
-      doc.text('Differential Class Probability Breakdown:', margin + 3.5, y + 24.5);
-
-      const probs = Array.isArray(result.class_probabilities) ? result.class_probabilities.slice(0, 7) : [];
-      probs.forEach((item, idx) => {
-        const rowY = y + 29 + idx * 3.8;
-        doc.setFont('helvetica', idx === 0 ? 'bold' : 'normal');
-        doc.setFontSize(7.6);
-        doc.setTextColor(30, 41, 59);
-        doc.text(`${item.label} (${item.code})`, margin + 4, rowY);
-
-        const barX = margin + 68;
-        const barW = 90;
-        doc.setFillColor(226, 232, 240);
-        doc.rect(barX, rowY - 2.3, barW, 2.2, 'F');
-        doc.setFillColor(idx === 0 ? 37 : 100, idx === 0 ? 99 : 116, idx === 0 ? 235 : 139);
-        doc.rect(barX, rowY - 2.3, Math.max(0.8, (barW * Number(item.probability || 0)) / 100), 2.2, 'F');
-
-        doc.text(`${item.probability}%`, pageW - margin - 4, rowY, { align: 'right' });
-      });
-
-      y += 60;
-
-      // Section 3: Visual Evidence (Side-by-Side Original + Grad-CAM Heatmap)
-      const hasClinicianAddendum = clinicianSaved || Boolean(clinicianNotes.trim());
-      const visualBoxH = hasClinicianAddendum ? 56 : 66;
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(203, 213, 225);
-      doc.roundedRect(margin, y, contentW, visualBoxH, 2, 2, 'FD');
-
-      doc.setTextColor(30, 41, 59);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.text('3. VISUAL EVIDENCE (DERMOSCOPY & EXPLAINABLE AI)', margin + 3.5, y + 6);
-
-      const [origDataUrl, heatmapDataUrl] = await Promise.all([
-        loadImageForPdf(preview),
-        loadImageForPdf(result.heatmap_overlay)
-      ]);
-
-      const imgBoxW = hasClinicianAddendum ? 58 : 68;
-      const imgBoxH = hasClinicianAddendum ? 39 : 48;
-      const leftImgX = margin + 12;
-      const rightImgX = pageW - margin - 12 - imgBoxW;
-      const imgTopY = y + 9.5;
-
-      // Original Dermoscopic Image
-      doc.setDrawColor(203, 213, 225);
-      doc.setFillColor(255, 255, 255);
-      doc.rect(leftImgX, imgTopY, imgBoxW, imgBoxH, 'FD');
-      if (origDataUrl) {
-        doc.addImage(origDataUrl, 'JPEG', leftImgX + 1, imgTopY + 1, imgBoxW - 2, imgBoxH - 2);
-      } else {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(100, 116, 139);
-        doc.text('Original lesion image unavailable', leftImgX + imgBoxW / 2, imgTopY + imgBoxH / 2, {
-          align: 'center'
-        });
-      }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(51, 65, 85);
-      doc.text('Original Dermoscopic / Clinical Image', leftImgX + imgBoxW / 2, imgTopY + imgBoxH + 4.2, {
-        align: 'center'
-      });
-
-      // Grad-CAM Heatmap
-      doc.setDrawColor(147, 197, 253);
-      doc.setFillColor(255, 255, 255);
-      doc.rect(rightImgX, imgTopY, imgBoxW, imgBoxH, 'FD');
-      if (heatmapDataUrl) {
-        doc.addImage(heatmapDataUrl, 'JPEG', rightImgX + 1, imgTopY + 1, imgBoxW - 2, imgBoxH - 2);
-      } else {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(100, 116, 139);
-        const noteLines = doc.splitTextToSize(
-          'Grad-CAM attention overlay not attached for this scan (server memory-optimized mode).',
-          imgBoxW - 8
-        );
-        doc.text(noteLines, rightImgX + imgBoxW / 2, imgTopY + imgBoxH / 2 - 2, { align: 'center' });
-      }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(29, 78, 216);
-      doc.text('Grad-CAM Explainable AI Heatmap', rightImgX + imgBoxW / 2, imgTopY + imgBoxH + 4.2, {
-        align: 'center'
-      });
-
-      y += visualBoxH + 4;
-
-      // Section 4 (Optional): Clinician Second-Opinion Review Addendum
-      if (hasClinicianAddendum && y < 248) {
-        const reviewerName = (clinicianReviewer || currentUser?.name || 'Consultant Dermatologist').trim();
-        const noteBody = clinicianNotes.trim() || 'No additional narrative notes entered.';
-        const wrappedClinNotes = doc.splitTextToSize(`Physician Notes: ${noteBody}`, contentW - 7).slice(0, 4);
-        const clinBoxH = Math.min(256 - y, 16 + wrappedClinNotes.length * 3.8);
-        doc.setFillColor(239, 246, 255);
-        doc.setDrawColor(147, 197, 253);
-        doc.roundedRect(margin, y, contentW, clinBoxH, 2, 2, 'FD');
-
-        doc.setTextColor(30, 58, 138);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
-        doc.text('4. CLINICIAN SECOND-OPINION REVIEW', margin + 3.5, y + 5.5);
-        doc.setFontSize(8);
-        doc.text(`Status: ${clinicianStatus}  |  Reviewed By: ${reviewerName}`, margin + 3.5, y + 10.5);
-
-        doc.setTextColor(30, 41, 59);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.8);
-        doc.text(wrappedClinNotes, margin + 3.5, y + 15);
-      }
-
-      // Section 4: Medical Disclaimer (anchored neatly at bottom of Page 1)
-      const discY = 260;
-      doc.setFillColor(254, 242, 242);
-      doc.setDrawColor(252, 165, 165);
-      doc.roundedRect(margin, discY, contentW, 24, 2, 2, 'FD');
-      doc.setTextColor(153, 27, 27);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      doc.text('MEDICAL DISCLAIMER', margin + 3.5, discY + 5.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
-      const discLines = doc.splitTextToSize(
-        'This Healora PRO report is generated by an AI-assisted clinical triage screening tool and is intended solely for decision-support and referral prioritization. It does NOT represent a definitive diagnosis. A physical dermoscopic examination by a board-certified dermatologist and/or histopathological biopsy confirmation is required before initiating any clinical treatment.',
-        contentW - 7
-      );
-      doc.text(discLines, margin + 3.5, discY + 10.5);
-
-      doc.setFontSize(7);
-      doc.setTextColor(100, 116, 139);
-      doc.text(`Healora PRO Clinical AI Engine • Page 1 of 1 • Ref: ${refId}`, pageW / 2, 290, { align: 'center' });
-
-      doc.save(`Healora_Clinical_Referral_${refId}.pdf`);
-    } finally {
-      setIsGeneratingPdf(false);
-    }
   };
 
-  const openEvolutionVisualizer = () => {
+  const handleClearHistory = () => {
+    const isPhm = /Healthcare Worker|PHM|Dermatologist/i.test(currentUser?.role || '');
+    if (isPhm) {
+      setHistoryList([]);
+      localStorage.removeItem(HISTORY_KEY);
+      return;
+    }
+    setHistoryList((prev) => {
+      const remaining = prev.filter((item) => item.userEmail !== currentUser?.email);
+      persistHistory(remaining);
+      return remaining;
+    });
+  };
+
+  const isHealthcareWorker = /Healthcare Worker|PHM|Dermatologist/i.test(currentUser?.role || '');
+  const visibleHistory = !currentUser
+    ? []
+    : isHealthcareWorker
+      ? historyList
+      : historyList.filter(
+          (entry) => entry.userEmail === currentUser.email || !entry.userEmail
+        );
+
+  const openEvolutionVisualizer = (currentPreview) => {
     if (!result) return;
     setCompareItems({
       scan1: {
-        date: "June 2026 (3 Months Ago)",
-        imagePreview: preview,
+        date: '3 Months Ago (Baseline)',
+        imagePreview: currentPreview || preview,
         diagnosis: result.prediction.diagnosis,
-        confidence: 58.00,
-        diameter: "~4.2mm",
-        risk: result.prediction.risk_level
+        confidence: 58.0,
+        diameter: '~4.2mm',
+        risk: result.prediction.risk_level,
       },
       scan2: {
-        date: "September 2026 (Current)",
-        imagePreview: preview,
+        date: 'Current Assessment',
+        imagePreview: currentPreview || preview,
         heatmap: result.heatmap_overlay,
         diagnosis: result.prediction.diagnosis,
         confidence: parseFloat(result.prediction.confidence).toFixed(2),
-        diameter: "~4.5mm",
-        risk: result.prediction.risk_level
+        diameter: '~4.5mm',
+        risk: result.prediction.risk_level,
       },
       metrics: {
-        areaChange: "+7.1% (Within Stable Limits)",
-        areaTag: "Benign Stability",
-        colorDelta: "Stable Pigment Distribution",
-        evolutionStatus: "No Rapid Atypia Detected"
-      }
+        areaChange: '+7.1% (Within Stable Limits)',
+        areaTag: 'Benign Stability',
+        colorDelta: 'Stable Pigment Distribution',
+        evolutionStatus: 'No Rapid Atypia Detected',
+      },
     });
     setShowCompareModal(true);
   };
 
-  const handleCustomImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setCompareItems(prev => ({
+  const handleCustomCompareUpload = (e) => {
+    const selected = e.target.files?.[0];
+    if (!selected) return;
+    const url = URL.createObjectURL(selected);
+    setCompareItems((prev) => ({
+      ...prev,
+      scan1: {
+        ...prev.scan1,
+        date: 'Custom Prior Scan',
+        imagePreview: url,
+        confidence: 'N/A',
+        diameter: 'N/A',
+      },
+      metrics: {
+        areaChange: 'Analyzing Prior Baseline...',
+        areaTag: 'Pending AI Processing',
+        colorDelta: 'Evaluating...',
+        evolutionStatus: 'Running Alignment',
+      },
+    }));
+
+    setIsAnalyzingCustomScan(true);
+    setTimeout(() => {
+      setCompareItems((prev) => ({
         ...prev,
         scan1: {
           ...prev.scan1,
-          date: "Custom Prior Scan",
-          imagePreview: url,
-          confidence: "N/A",
-          diameter: "N/A"
+          confidence: '54.10',
+          diameter: '~4.1mm',
         },
         metrics: {
-          areaChange: "Requires Manual Analysis",
-          areaTag: "Pending AI Processing",
-          colorDelta: "Unknown",
-          evolutionStatus: "Awaiting Full Scan"
-        }
+          areaChange: '+8.3% (Gradual Evolution)',
+          areaTag: 'Benign Stability',
+          colorDelta: 'Minor Peripheral Darkening',
+          evolutionStatus: 'Low-Velocity Morphological Expansion',
+        },
       }));
-      
-      setIsAnalyzingCustomScan(true);
-      
-      setTimeout(() => {
-        setCompareItems(prev => ({
-          ...prev,
-          scan1: {
-            ...prev.scan1,
-            confidence: "54.10",
-            diameter: "~4.1mm"
-          },
-          metrics: {
-            areaChange: "+8.3% (Gradual Evolution)",
-            areaTag: "Benign Stability",
-            colorDelta: "Minor Peripheral Darkening",
-            evolutionStatus: "Low-Velocity Morphological Expansion"
-          }
-        }));
-        setIsAnalyzingCustomScan(false);
-      }, 1500);
-    }
+      setIsAnalyzingCustomScan(false);
+    }, 1200);
   };
 
   const handleBaselineChange = (e) => {
     const val = e.target.value;
     if (val === 'upload') {
-      if (fileInputRef.current) {
-        fileInputRef.current.click();
-      }
+      compareFileInputRef.current?.click();
       return;
     }
 
     const baselineMap = {
       '3_months': {
-        date: "June 2026 (3 Months Ago)",
-        imagePreview: preview,
-        confidence: 58.00,
-        diameter: "~4.2mm",
+        date: '3 Months Ago (Baseline)',
+        confidence: 58.0,
+        diameter: '~4.2mm',
         metrics: {
-          areaChange: "+7.1% (Within Stable Limits)",
-          areaTag: "Benign Stability",
-          colorDelta: "Stable Pigment Distribution",
-          evolutionStatus: "No Rapid Atypia Detected"
-        }
+          areaChange: '+7.1% (Within Stable Limits)',
+          areaTag: 'Benign Stability',
+          colorDelta: 'Stable Pigment Distribution',
+          evolutionStatus: 'No Rapid Atypia Detected',
+        },
       },
       '6_months': {
-        date: "March 2026 (6 Months Ago)",
-        imagePreview: preview,
-        confidence: 55.00,
-        diameter: "~4.0mm",
+        date: '6 Months Ago (Baseline)',
+        confidence: 55.0,
+        diameter: '~4.0mm',
         metrics: {
-          areaChange: "+12.5% (Moderate Growth)",
-          areaTag: "Close Observation",
-          colorDelta: "Slight Pigment Darkening",
-          evolutionStatus: "Progressive Enlargement"
-        }
+          areaChange: '+12.5% (Moderate Growth)',
+          areaTag: 'Close Observation',
+          colorDelta: 'Slight Pigment Darkening',
+          evolutionStatus: 'Progressive Enlargement',
+        },
       },
       '1_year': {
-        date: "September 2025 (1 Year Ago)",
-        imagePreview: preview,
-        confidence: 52.00,
-        diameter: "~3.8mm",
+        date: '1 Year Ago (Baseline)',
+        confidence: 52.0,
+        diameter: '~3.8mm',
         metrics: {
-          areaChange: "+18.4% (Significant Growth)",
-          areaTag: "Warning: Evolution",
-          colorDelta: "Asymmetric Pigmentation Emerging",
-          evolutionStatus: "Atypical Progression Suspected"
-        }
-      }
+          areaChange: '+18.4% (Significant Growth)',
+          areaTag: 'Warning: Evolution',
+          colorDelta: 'Asymmetric Pigmentation Emerging',
+          evolutionStatus: 'Atypical Progression Suspected',
+        },
+      },
     };
 
     const selected = baselineMap[val];
     if (selected) {
-      setCompareItems(prev => ({
+      setCompareItems((prev) => ({
         ...prev,
         scan1: {
           ...prev.scan1,
           date: selected.date,
-          imagePreview: selected.imagePreview,
+          imagePreview: preview,
           confidence: selected.confidence,
-          diameter: selected.diameter
+          diameter: selected.diameter,
         },
-        metrics: selected.metrics
+        metrics: selected.metrics,
       }));
     }
   };
 
-  const getInstructionIcon = (title) => {
-    const t = title.toLowerCase();
-    if (t.includes('surveillance') || t.includes('monitor')) return <Eye className="w-5 h-5 text-blue-600" />;
-    if (t.includes('photoprotection') || t.includes('uv') || t.includes('shield')) return <ShieldCheck className="w-5 h-5 text-blue-600" />;
-    if (t.includes('red-flag') || t.includes('intervention') || t.includes('trauma')) return <AlertTriangle className="w-5 h-5 text-blue-600" />;
-    if (t.includes('follow-up') || t.includes('booking')) return <Calendar className="w-5 h-5 text-blue-600" />;
-    if (t.includes('referral') || t.includes('consultation')) return <Stethoscope className="w-5 h-5 text-blue-600" />;
-    if (t.includes('handoff')) return <Download className="w-5 h-5 text-blue-600" />;
-    if (t.includes('quality check')) return <Camera className="w-5 h-5 text-blue-600" />;
-    return <Info className="w-5 h-5 text-blue-600" />;
-  };
+  const modalLabels = modalT[lang] || modalT.en;
+  const tabLabels = TAB_LABELS[lang] || TAB_LABELS.en;
+  const latestRiskLevel = visibleHistory[0]?.risk || result?.prediction?.risk_level || '';
 
-  const getRiskMeta = (risk = '') => {
-    if (risk.includes('Critical')) return {
-      badge: 'bg-rose-50 text-rose-700 border-rose-200',
-      fill: 'from-rose-500 to-red-600',
-      ring: 'stroke-rose-600',
-      containerClass: 'border-rose-300 bg-white shadow-lg shadow-rose-900/5',
-      impressionClass: 'bg-rose-50 border-rose-200 text-rose-900',
-      label: { en: 'Critical Risk', si: 'අධි අවදානම් (Critical)', ta: 'மிகவும் தீவிரமானது (Critical)' },
-      icon: <ShieldAlert className="w-5 h-5 text-rose-600" />,
-      impression: {
-        en: "Suspicious structural atypia identified. Immediate clinical intervention and formal histopathology required.",
-        si: "සැකසහිත ව්‍යුහාත්මක වෙනස්කම් හඳුනාගෙන ඇත. කඩිනම් වෛද්‍ය මැදිහත්වීමක් සහ පටක පරීක්ෂාවක් (Histopathology) අවශ්‍ය වේ.",
-        ta: "சந்தேகத்திற்குரிய கட்டமைப்பு மாற்றங்கள் கண்டறியப்பட்டுள்ளன. உடனடி மருத்துவ தலையீடு மற்றும் திசு பரிசோதனை (Histopathology) தேவை."
-      }[lang],
-      advice: {
-        en: [
-          "Urgent Specialist Referral: Consult a board-certified Dermatologist or Onco-Surgeon within 7–14 days for complete excisional biopsy.",
-          "Strict Non-Intervention: Do NOT scratch, manipulate, apply topical home remedies, or expose the region to unshielded sunlight.",
-          "Symptom & Lymph Node Monitoring: Monitor for tenderness, ulceration, or regional lymph node swelling.",
-          "Dossier Handoff: Export and present the Certified Healora AI Dossier (with Grad-CAM structural maps) directly to your specialist."
-        ],
-        si: [
-          "හදිසි යොමුකිරීම: කඩිනමින් විශේෂඥ චර්ම රෝග වෛද්‍යවරයකු හමුවී Biopsy පරීක්ෂණයක් සඳහා යොමුවන්න.",
-          "ස්පර්ශයෙන් වළකින්න: මෙම ස්ථානය කැසීම, පීඩනය යෙදීම හෝ විවිධ ආලේපන ගැල්වීමෙන් වළකින්න.",
-          "රෝග ලක්ෂණ නිරීක්ෂණය: වේදනාවක්, තුවාල වීමක් හෝ වසා ගැටිති ඉදිමීමක් ඇත්දැයි විමසිලිමත් වන්න.",
-          "වාර්තාව ලබාදීම: Healora AI වාර්තාව PDF ලෙස ලබාගෙන ඔබේ වෛද්‍යවරයාට පෙන්වන්න."
-        ],
-        ta: [
-          "அவசர பரிந்துரை: உடனடியாக ஒரு தோல் மருத்துவ நிபுணரை அணுகி பயாப்ஸி (Biopsy) பரிசோதனை செய்யவும்.",
-          "உராய்வைத் தவிர்க்கவும்: அப்பகுதியில் சொறிவதையோ அல்லது களிம்புகளைப் பூசுவதையோ தவிர்க்கவும்.",
-          "அறிகுறிகள் கண்காணிப்பு: வலி, புண் அல்லது நிணநீர் முனைகள் வீக்கம் உள்ளதா என கண்காணிக்கவும்.",
-          "அறிக்கை சமர்ப்பிப்பு: Healora AI அறிக்கையை PDF ஆக பதிவிறக்கம் செய்து உங்கள் மருத்துவரிடம் காண்பிக்கவும்."
-        ]
-      }[lang]
-    };
-    if (risk.includes('High Priority')) return {
-      badge: 'bg-rose-100 text-rose-800 border-rose-300',
-      fill: 'from-rose-500 to-red-600',
-      ring: 'stroke-rose-600',
-      containerClass: 'border-rose-400 bg-rose-50/40 shadow-lg shadow-rose-900/5',
-      impressionClass: 'bg-rose-100/80 border-rose-300 text-rose-950',
-      label: {
-        en: 'High Priority — Urgent Specialist Evaluation',
-        si: 'ඉහළ ප්‍රමුඛතාව — කඩිනම් විශේෂඥ පරීක්ෂාව',
-        ta: 'உயர் முன்னுரிமை — அவசர நிபுணர் மதிப்பீடு'
-      },
-      icon: <ShieldAlert className="w-5 h-5 text-rose-700" />,
-      impression: {
-        en: "Clinical symptom escalation triggered. Regardless of preliminary visual scoring, reported red-flag symptoms require urgent in-person dermatological evaluation.",
-        si: "රෝග ලක්ෂණ හේතුවෙන් ප්‍රමුඛතාව ඉහළ නංවා ඇත. වාර්තා කළ අවදානම් ලක්ෂණ නිසා කඩිනමින් විශේෂඥ චර්ම රෝග වෛද්‍යවරයෙකු හමුවීම අත්‍යවශ්‍ය වේ.",
-        ta: "மருத்துவ அறிகுறிகளின் அடிப்படையில் முன்னுரிமை உயர்த்தப்பட்டுள்ளது. தெரிவிக்கப்பட்ட அபாய அறிகுறிகளுக்கு உடனடி தோல் மருத்துவ நிபுணர் பரிசோதனை அவசியம்."
-      }[lang],
-      advice: {
-        en: [
-          "Urgent Specialist Evaluation: Schedule an in-person dermatology appointment within 7 days for physical dermoscopy and possible biopsy.",
-          "Symptom Escalation Protocol: Do NOT ignore active bleeding, oozing, or prolonged lesion evolution even when AI visual risk appears low or moderate.",
-          "Strict Protection: Keep the lesion clean and shielded from friction or direct UV exposure until examined."
-        ],
-        si: [
-          "කඩිනම් විශේෂඥ පරීක්ෂාව: දින 7ක් ඇතුළත චර්ම රෝග විශේෂඥ වෛද්‍යවරයෙකු හමුවී සජීවී පරීක්ෂාවක් සිදුකරන්න.",
-          "අවදානම් රෝග ලක්ෂණ: ලේ ගැලීමක් හෝ කාලයක් තිස්සේ සිදුවන වෙනස්වීමක් කිසිවිටෙක නොසලකා හරින්න එපා.",
-          "ආරක්ෂාව: වෛද්‍ය පරීක්ෂාව දක්වා ස්පර්ශයෙන් හා සෘජු හිරු එළියෙන් ආරක්ෂා කරන්න."
-        ],
-        ta: [
-          "அவசர நிபுணர் பரிசோதனை: 7 நாட்களுக்குள் தோல் மருத்துவ நிபுணரை நேரடியாக அணுகி பரிசோதனை செய்யவும்.",
-          "அபாய அறிகுறிகள்: ரத்தப்போக்கு அல்லது நீண்டகால மாற்றங்களை அலட்சியப்படுத்தாதீர்கள்.",
-          "பாதுகாப்பு: மருத்துவ பரிசோதனை வரை உராய்வு மற்றும் நேரடி சூரிய ஒளியிலிருந்து பாதுகாக்கவும்."
-        ]
-      }[lang]
-    };
-    if (risk.includes('High')) return {
-      badge: 'bg-orange-50 text-orange-700 border-orange-200',
-      fill: 'from-orange-500 to-amber-600',
-      ring: 'stroke-orange-500',
-      containerClass: 'border-orange-300 bg-white shadow-lg shadow-orange-900/5',
-      impressionClass: 'bg-orange-50 border-orange-200 text-orange-900',
-      label: { en: 'High Risk', si: 'ඉහළ අවදානමක් (High Risk)', ta: 'அதிக அபாயம் (High Risk)' },
-      icon: <AlertTriangle className="w-5 h-5 text-orange-600" />,
-      impression: {
-        en: "Suspicious structural atypia identified. Immediate clinical intervention and formal histopathology required.",
-        si: "සැකසහිත ව්‍යුහාත්මක වෙනස්කම් හඳුනාගෙන ඇත. කඩිනම් වෛද්‍ය මැදිහත්වීමක් අවශ්‍ය වේ.",
-        ta: "சந்தேகத்திற்குரிய கட்டமைப்பு மாற்றங்கள் கண்டறியப்பட்டுள்ளன. உடனடி மருத்துவ தலையீடு தேவை."
-      }[lang],
-      advice: {
-        en: [
-          "Urgent Specialist Referral: Consult a board-certified Dermatologist or Onco-Surgeon within 7–14 days for complete excisional biopsy.",
-          "Strict Non-Intervention: Do NOT scratch, manipulate, apply topical home remedies, or expose the region to unshielded sunlight.",
-          "Symptom & Lymph Node Monitoring: Monitor for tenderness, ulceration, or regional lymph node swelling.",
-          "Dossier Handoff: Export and present the Certified Healora AI Dossier (with Grad-CAM structural maps) directly to your specialist."
-        ],
-        si: [
-          "විශේෂඥ පරීක්ෂාව: සති 1-2ක් ඇතුළත රෝහලක චර්ම රෝග සායනයකට යොමුවන්න.",
-          "සූර්යාලෝකයෙන් ආවරණය: ලපය මතට සෘජුවම හිරු එළිය නොවැටෙන සේ ආවරණ භාවිත කරන්න.",
-          "රෝග ලක්ෂණ නිරීක්ෂණය: වේදනාවක්, තුවාල වීමක් හෝ වසා ගැටිති ඉදිමීමක් ඇත්දැයි විමසිලිමත් වන්න.",
-          "වාර්තාව ලබාදීම: Healora AI වාර්තාව PDF ලෙස ලබාගෙන ඔබේ වෛද්‍යවරයාට පෙන්වන්න."
-        ],
-        ta: [
-          "நிபுணர் பரிசோதனை: 1 முதல் 2 வாரங்களுக்குள் தோல் மருத்துவரை அணுகவும்.",
-          "சூரிய ஒளி பாதுகாப்பு: நேரடி சூரிய ஒளி படாதவாறு உடைகளால் மூடவும்.",
-          "அறிகுறிகள் கண்காணிப்பு: வலி, புண் அல்லது நிணநீர் முனைகள் வீக்கம் உள்ளதா என கண்காணிக்கவும்.",
-          "அறிக்கை சமர்ப்பிப்பு: Healora AI அறிக்கையை PDF ஆக பதிவிறக்கம் செய்து உங்கள் மருத்துவரிடம் காண்பிக்கவும்."
-        ]
-      }[lang]
-    };
-    if (risk.includes('Moderate')) return {
-      badge: 'bg-amber-50 text-amber-700 border-amber-200',
-      fill: 'from-amber-400 to-yellow-500',
-      ring: 'stroke-amber-500',
-      containerClass: 'border-amber-300 bg-white shadow-lg shadow-amber-900/5',
-      impressionClass: 'bg-amber-50 border-amber-200 text-amber-900',
-      label: { en: 'Moderate Risk', si: 'මධ්‍යස්ථ අවදානමක් (Moderate)', ta: 'மிதமான அபாயம் (Moderate)' },
-      icon: <Info className="w-5 h-5 text-amber-600" />,
-      impression: {
-        en: "Solar-induced intraepidermal keratinocyte dysplasia. Elevated risk of cutaneous malignancy transition.",
-        si: "සූර්ය කිරණ නිසා සමේ සෛල වල ඇතිවූ වෙනස්කම් (Dysplasia). පිළිකාමය තත්ත්වයක් දක්වා වර්ධනය වීමේ අවදානමක් ඇත.",
-        ta: "சூரிய ஒளியால் தோலில் ஏற்பட்ட மாற்றங்கள் (Dysplasia). புற்றுநோயாக மாறும் அபாயம் உள்ளது."
-      }[lang],
-      advice: {
-        en: [
-          "Elective Dermoscopy Booking: Schedule a specialist appointment within 30–45 days to discuss targeted field therapies.",
-          "Aggressive UV Shielding: Strict daily application of broad-spectrum SPF 50+ sunscreen and protective headwear.",
-          "Trauma Prevention: Avoid scratching or scraping keratotic crusts to prevent secondary bacterial infection."
-        ],
-        si: [
-          "සාමාන්‍ය පරීක්ෂාව: දින 30-45ක් ඇතුළත වෛද්‍යවරයකු හමුවී ප්‍රතිකාර සඳහා යොමුවන්න.",
-          "දැඩි සූර්ය ආරක්ෂාව: දිනපතා SPF 50+ සන්ස්ක්‍රීන් ආලේප කරන්න සහ හිස්වැසුම් පළඳින්න.",
-          "ආසාදන වළක්වා ගැනීම: කබොල්ල කැසීමෙන් හෝ සූරා දැමීමෙන් වළකින්න."
-        ],
-        ta: [
-          "வழக்கமான பரிசோதனை: 30-45 நாட்களுக்குள் மருத்துவரை அணுகி சிகிச்சை பெறவும்.",
-          "கடுமையான சூரிய பாதுகாப்பு: தினமும் SPF 50+ சன்ஸ்கிரீன் மற்றும் தொப்பியைப் பயன்படுத்தவும்.",
-          "காயம் தவிர்த்தல்: செதில்களைச் சொறிவதையோ அல்லது உரிப்பதையோ தவிர்க்கவும்."
-        ]
-      }[lang]
-    };
-    if (risk.includes('Inconclusive')) return {
-      badge: 'bg-amber-100 text-amber-800 border-amber-300',
-      fill: 'from-amber-400 to-yellow-500',
-      ring: 'stroke-amber-500',
-      containerClass: 'border-amber-400 bg-amber-50/40 shadow-lg shadow-amber-900/5',
-      impressionClass: 'bg-amber-100/80 border-amber-300 text-amber-950',
-      label: {
-        en: 'Inconclusive — Specialist Review Recommended',
-        si: 'අවිනිශ්චිතයි — විශේෂඥ වෛද්‍ය පරීක්ෂාවක් නිර්දේශ කෙරේ',
-        ta: 'முடிவற்றது — நிபுணர் பரிசோதனை பரிந்துரைக்கப்படுகிறது'
-      },
-      icon: <AlertTriangle className="w-5 h-5 text-amber-600" />,
-      impression: {
-        en: "Confidence below the 65% clinical safety threshold. In-person dermoscopy by a board-certified dermatologist is strongly advised.",
-        si: "විශ්වාසනීයත්වය 65% ආරක්ෂිත සීමාවට වඩා අඩුය. විශේෂඥ චර්ම රෝග වෛද්‍යවරයෙකු ලවා සජීවී පරීක්ෂාවක් (Dermoscopy) සිදුකර ගැනීම තරයේ නිර්දේශ කෙරේ.",
-        ta: "நம்பகத்தன்மை 65% பாதுகாப்பு வரம்பிற்கு கீழே உள்ளது. தோல் மருத்துவ நிபுணரிடம் நேரடி டெர்மோஸ்கோபி (Dermoscopy) பரிசோதனை செய்யுமாறு வலியுறுத்தப்படுகிறது."
-      }[lang],
-      advice: {
-        en: [
-          "In-Person Specialist Dermoscopy: Book an appointment with a board-certified dermatologist for physical dermoscopic evaluation.",
-          "Image Quality Check: If re-uploading, capture a sharp, close-up lesion photo in soft, even natural lighting without flash glare.",
-          "Monitor ABCDE Changes: Watch for Asymmetry, irregular Borders, Color variation, Diameter >6mm, or Evolution over time."
-        ],
-        si: [
-          "විශේෂඥ පරීක්ෂාව: ස්ථිර රෝග විනිශ්චය සඳහා චර්ම රෝග විශේෂඥ වෛද්‍යවරයකු හමුවී සජීවී පරීක්ෂාවක් සිදුකරන්න.",
-          "පැහැදිලි ඡායාරූපයක්: නැවත පරීක්ෂා කරන්නේ නම්, flash ආලෝකය නොමැතිව පැහැදිලි, නාභිගත (focused) ඡායාරූපයක් ගන්න.",
-          "ABCDE නිරීක්ෂණය: ලපයේ හැඩය, දාර, වර්ණය හෝ ප්‍රමාණය වෙනස් වේදැයි විමසිලිමත් වන්න."
-        ],
-        ta: [
-          "நிபுணர் பரிசோதனை: உறுதியான நோயறிதலுக்கு தோல் மருத்துவ நிபுணரை நேரடியாக அணுகி பரிசோதனை செய்யவும்.",
-          "படத்தின் தரம்: மீண்டும் பதிவேற்றினால், ஃப்ளாஷ் ஒளி இல்லாமல் தெளிவான வெளிச்சத்தில் புகைப்படம் எடுக்கவும்.",
-          "ABCDE கண்காணிப்பு: வடிவம், விளிம்புகள், நிறம் அல்லது அளவில் மாற்றம் உள்ளதா என கவனிக்கவும்."
-        ]
-      }[lang]
-    };
-    return {
-      badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      fill: 'from-teal-500 to-emerald-600',
-      ring: 'stroke-emerald-500',
-      containerClass: 'border-emerald-300 bg-white shadow-lg shadow-emerald-900/5',
-      impressionClass: 'bg-emerald-50 border-emerald-200 text-emerald-900',
-      label: { en: 'Low Risk / Benign', si: 'අවම අවදානමක් / සාමාන්‍ය (Benign)', ta: 'குறைந்த அபாயம் / சாதாரணமானது (Benign)' },
-      icon: <ShieldCheck className="w-5 h-5 text-emerald-600" />,
-      impression: {
-        en: "High statistical likelihood of benign melanocytic architecture. Zero urgent histopathological red flags detected.",
-        si: "සෞම්‍ය තත්ත්වයක්: මෙය පිළිකාමය නොවන සාමාන්‍ය ලපයක් වීමේ සම්භාවිතාව ඉතා ඉහළයි. හදිසි අවදානම් ලක්ෂණ කිසිවක් හඳුනාගෙන නොමැත.",
-        ta: "பாதிப்பில்லாத நிலை: இது புற்றுநோய் அல்லாத சாதாரண தழும்பாக இருக்க அதிக வாய்ப்புள்ளது. அவசர ஆபத்து அறிகுறிகள் எதுவும் கண்டறியப்படவில்லை."
-      }[lang],
-      advice: {
-        en: [
-          "Active Self-Surveillance: Perform monthly self-monitoring using the ABCDE Protocol under natural daylight (check Asymmetry, Border, Color, Diameter >6mm, and Evolution).",
-          "Photoprotection & Barrier Maintenance: Apply broad-spectrum SPF 50+ UVA/UVB sunscreen 20 minutes before UV exposure. Avoid aggressive mechanical abrasion over the lesion.",
-          "Red-Flag Escalation Triggers: Seek urgent clinical re-evaluation if the lesion exhibits spontaneous bleeding, active oozing, persistent pruritus (itching), or rapid elevation.",
-          "Follow-up Interval: Schedule routine dermoscopic baseline re-capture or automated longitudinal comparison within 6–12 months."
-        ],
-        si: [
-          "මාසික ස්වයං පරීක්ෂාව: ස්වභාවික ආලෝකය යටතේ ABCDE මූලධර්ම භාවිතයෙන් ලපය නිරීක්ෂණය කරන්න.",
-          "සූර්ය ආරක්ෂාව: හිරු එළියට නිරාවරණය වීමට මිනිත්තු 20 කට පෙර SPF 50+ සන්ස්ක්‍රීන් ආලේප කරන්න. ලපය මත තදින් ඇතිල්ලීමෙන් වළකින්න.",
-          "අවදානම් ලක්ෂණ: හදිසියේ ලේ ගැලීමක්, ස්‍රාවයක් ගැලීමක්, දිගටම පවතින කැසීමක් හෝ ලපය වේගයෙන් ඉහළට මතු වීමක් සිදුවුවහොත් වහාම වෛද්‍යවරයකු හමුවන්න.",
-          "නැවත පරීක්ෂාව: මාස 6-12ක් ඇතුළත නැවත Healora මඟින් පරීක්ෂා කර වෙනස්කම් නිරීක්ෂණය කරන්න."
-        ],
-        ta: [
-          "சுய கண்காணிப்பு: இயற்கை வெளிச்சத்தில் ABCDE விதிகளைப் பயன்படுத்தி மச்சத்தை கண்காணிக்கவும்.",
-          "சூரிய பாதுகாப்பு: வெயிலில் செல்வதற்கு 20 நிமிடங்களுக்கு முன் SPF 50+ சன்ஸ்கிரீன் பூசவும். மச்சத்தின் மீது கடுமையாக தேய்ப்பதைத் தவிர்க்கவும்.",
-          "ஆபத்து அறிகுறிகள்: தன்னிச்சையான ரத்தப்போக்கு, திரவம் கசிதல், தொடர்ச்சியான அரிப்பு அல்லது விரைவான வளர்ச்சி ஏற்பட்டால் உடனடியாக மருத்துவரை அணுகவும்.",
-          "மறுபரிசோதனை: 6-12 மாதங்களுக்குள் மீண்டும் Healora மூலம் பரிசோதித்து மாற்றங்களைக் கண்காணிக்கவும்."
-        ]
-      }[lang]
-    };
-  };
-
-  const getLocalizedDisease = (code, defaultName) => {
-    if (lang === 'en') return defaultName;
-    const diseaseMap = {
-      si: {
-        mel: 'මෙලනෝමා (Melanoma - පිළිකාමය)',
-        bcc: 'බාසල් සෛල පිළිකාව (Basal Cell Carcinoma)',
-        akiec: 'සූර්ය කිරණ ආසාදිත ලප (Actinic Keratosis)',
-        bkl: 'සෞම්‍ය කෙරටෝසිස් ලපය (Benign Keratosis)',
-        nv: 'සාමාන්‍ය උපන් ලපය (Melanocytic Nevus)',
-        vasc: 'රුධිර වාහිනී ආශ්‍රිත ලපය (Vascular Lesion)',
-        df: 'චර්ම ෆයිබ්‍රෝමාව (Dermatofibroma)',
-        unc: 'අපැහැදිලි / අවිනිශ්චිතයි (Uncertain / Inconclusive)'
-      },
-      ta: {
-        mel: 'மெலனோமா (Melanoma - புற்றுநோய்)',
-        bcc: 'பேசல் செல் புற்றுநோய் (Basal Cell Carcinoma)',
-        akiec: 'சூரிய கதிர் பாதிப்பு (Actinic Keratosis)',
-        bkl: 'தீங்கற்ற கெரடோசிஸ் (Benign Keratosis)',
-        nv: 'வழக்கமான மச்சம் (Melanocytic Nevus)',
-        vasc: 'இரத்த நாள தழும்பு (Vascular Lesion)',
-        df: 'டெர்மடோஃபைப்ரோமா (Dermatofibroma)',
-        unc: 'முடிவில்லாதது (Uncertain / Inconclusive)'
-      }
-    };
-    return diseaseMap[lang]?.[code] || defaultName;
-  };
+  const navTabs = [
+    { id: 'home', label: tabLabels.home, icon: Home },
+    { id: 'scan', label: tabLabels.scan, icon: Scan },
+    { id: 'history', label: tabLabels.history, icon: History },
+    { id: 'clinics', label: tabLabels.clinics, icon: MapPin },
+    { id: 'profile', label: tabLabels.profile, icon: User },
+  ];
 
   return (
-    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-800 font-sans selection:bg-blue-600 selection:text-white antialiased">
-      
-      {/* ── PRINT-ONLY STYLES ── */}
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden;
-          }
-          #printable-medical-report, #printable-medical-report * {
-            visibility: visible;
-          }
-          #printable-medical-report {
-            position: absolute;
-            left: 0;
-            top: 0;
-            width: 100%;
-            padding: 24px;
-            background: white !important;
-            color: black !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
+    <div className="w-full min-h-screen bg-slate-50 relative flex flex-col overflow-x-hidden">
+        {screen === 'splash' && <SplashScreen onComplete={handleSplashComplete} />}
 
-      {/* Header */}
-      <header className="no-print sticky top-0 z-40 bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 text-white shadow-md border-b border-blue-700/50">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4 min-h-[72px] sm:min-h-[80px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
-          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-            <div className="relative flex-shrink-0">
-              <img 
-                src={LOGO_URL} 
-                alt="Healora Logo" 
-                className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl object-cover ring-2 ring-white/30 shadow-md"
-              />
-              <span className="absolute -bottom-1 -right-1 flex h-3.5 w-3.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 ring-2 ring-blue-900" />
-              </span>
-            </div>
-            <div className="min-w-0">
-              <span className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                Healora
-                <span className="text-[11px] sm:text-xs px-2 py-0.5 font-bold rounded-md bg-blue-500/30 text-blue-200 border border-blue-400/40">
-                  PRO
-                </span>
-              </span>
-              <p className="text-[10px] sm:text-xs font-medium text-blue-200/90 tracking-wider uppercase mt-0.5 truncate">{t.tagline}</p>
-            </div>
-          </div>
-
-          <nav className="hidden lg:flex items-center gap-8 text-base font-semibold text-blue-100">
-            <a href="#diagnostics" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navDiag}</a>
-            <a href="#prevention" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navPrev}</a>
-            <a href="#guidelines" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navGuide}</a>
-          </nav>
-
-          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-4 w-full md:w-auto">
-            {/* Language Switcher */}
-            <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/20 shadow-inner">
-              <Globe className="w-4 h-4 text-blue-200 ml-2 hidden sm:block" />
-              <button 
-                onClick={() => setLang('en')}
-                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
-                  lang === 'en' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                English
-              </button>
-              <button 
-                onClick={() => setLang('si')}
-                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
-                  lang === 'si' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                සිංහල
-              </button>
-              <button 
-                onClick={() => setLang('ta')}
-                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
-                  lang === 'ta' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                தமிழ்
-              </button>
-            </div>
-
-            {/* User Session UI */}
-            <div className="flex items-center gap-2 sm:gap-3 md:border-l md:border-white/20 md:pl-4">
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !clinicianMode;
-                  setClinicianMode(next);
-                  if (next) setShowClinicianDrawer(true);
-                }}
-                className={`min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer text-xs font-bold border ${
-                  clinicianMode
-                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50 shadow-xs'
-                    : 'text-blue-100 border-white/20 hover:text-white hover:bg-white/10'
-                }`}
-                title="Toggle Clinician Second-Opinion Review Mode"
-              >
-                <ClipboardCheck className="w-4 h-4" />
-                <span className="hidden xl:inline">Clinician Review Mode</span>
-              </button>
-
-              <button
-                onClick={() => setShowHistoryDrawer(true)}
-                className="min-h-[44px] flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg text-blue-100 hover:text-white hover:bg-white/10 transition cursor-pointer text-sm font-medium"
-                title="Scan Archive"
-              >
-                <History className="w-4 h-4" />
-                <span className="hidden sm:inline">Scan Archive</span>
-              </button>
-              
-              {currentUser ? (
-                <div className="relative">
-                  <div 
-                    className="min-h-[44px] flex items-center gap-3 group cursor-pointer" 
-                    onClick={() => setShowProfileMenu(!showProfileMenu)}
-                  >
-                    <div className="w-10 h-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center overflow-hidden text-white shadow-sm transition group-hover:bg-white/20">
-                      <User className="w-5 h-5" />
-                    </div>
-                    <div className="hidden sm:flex flex-col text-left">
-                      <span className="text-sm font-bold text-white leading-tight flex items-center gap-1.5">
-                        {currentUser.name}
-                        {currentUser.role.includes('Dermatologist') && <ShieldCheck className="w-4 h-4 text-emerald-400" />}
-                      </span>
-                      <span className="text-[11px] font-semibold text-blue-200 uppercase tracking-wider mt-0.5">{currentUser.role}</span>
-                    </div>
-                  </div>
-
-                  {/* Profile Dropdown Menu */}
-                  {showProfileMenu && (
-                    <>
-                      <div 
-                        className="fixed inset-0 z-40" 
-                        onClick={() => setShowProfileMenu(false)} 
-                      />
-                      <div className="absolute top-full mt-3 right-0 w-64 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden animate-in slide-in-from-top-2 duration-200">
-                        <div className="p-4 bg-slate-50 border-b border-slate-100">
-                          <p className="text-sm font-bold text-slate-900">{currentUser.name}</p>
-                          <p className="text-xs text-slate-500 font-medium">{currentUser.email}</p>
-                          <div className="mt-2 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-700">
-                            {currentUser.role}
-                          </div>
-                        </div>
-                        <div className="p-2">
-                          <button
-                            onClick={() => {
-                              logout();
-                              setShowProfileMenu(false);
-                            }}
-                            className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer"
-                          >
-                            <LogOut className="w-4 h-4" />
-                            Sign Out
-                          </button>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 sm:gap-3">
-                  <button
-                    onClick={() => setShowAuthModal(true)}
-                    className="min-h-[44px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                  >
-                    Login
-                  </button>
-                  <a 
-                    href="#diagnostics"
-                    className="min-h-[44px] px-3.5 sm:px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span className="hidden sm:inline">{t.navCta}</span>
-                    <span className="sm:hidden">Scan</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-blue-800" />
-                  </a>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Hero Section */}
-      <section className="no-print pt-8 pb-10 sm:pt-12 sm:pb-16 px-4 sm:px-6 border-b border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          <div className="lg:col-span-7 space-y-5 sm:space-y-6 text-left min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
-                <Sparkles className="w-3.5 h-3.5" /> {t.heroBadge}
-              </span>
-              <button 
-                onClick={() => setShowVideoModal(true)}
-                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 transition cursor-pointer"
-              >
-                <Play className="w-3 h-3 fill-red-600" /> Watch Walkthrough (2m 11s)
-              </button>
-            </div>
-            
-            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 leading-[1.12]">
-              {t.heroTitle1} <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-sky-600 to-indigo-600">
-                {t.heroTitle2}
-              </span>
-            </h1>
-            <p className="text-slate-600 text-sm sm:text-base max-w-xl leading-relaxed">
-              {t.heroDesc}
-            </p>
-
-            <div className="grid grid-cols-3 max-w-lg pt-2 gap-2 sm:gap-3.5">
-              <div className="p-2.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
-                <p className="text-lg sm:text-2xl font-black text-slate-900">87.22%</p>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5 leading-tight">{t.statModelAcc}</p>
-              </div>
-              <div className="p-2.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
-                <p className="text-lg sm:text-2xl font-black text-blue-600">{t.statInstant}</p>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5 leading-tight">{t.statScreening}</p>
-              </div>
-              <div className="p-2.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
-                <p className="text-lg sm:text-2xl font-black text-emerald-600">24 / 7</p>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5 leading-tight">{t.statTriage}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="lg:col-span-5 relative min-w-0">
-            <div className="relative mx-auto rounded-3xl overflow-hidden border border-slate-200 shadow-xl group">
-              <img 
-                src={HERO_IMG} 
-                alt="Clinical Dermatology Workflow" 
-                className="w-full h-[240px] sm:h-[340px] lg:h-[380px] object-cover group-hover:scale-105 transition-transform duration-700"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent" />
-              
-              {/* Play Button Overlay on Hero Image */}
-              <button 
-                onClick={() => setShowVideoModal(true)}
-                className="absolute inset-0 m-auto w-14 h-14 sm:w-16 sm:h-16 bg-white/90 hover:bg-white text-red-600 rounded-full flex items-center justify-center shadow-2xl transition-transform hover:scale-110 cursor-pointer backdrop-blur-xs"
-                title="Play System Demo"
-              >
-                <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-red-600 ml-1" />
-              </button>
-
-              <div className="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 p-3 sm:p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                    <div className="p-2 sm:p-2.5 bg-blue-50 text-blue-600 rounded-xl flex-shrink-0">
-                      <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">{t.heroCardTitle}</p>
-                      <p className="text-[11px] text-slate-500 truncate">{t.heroCardSub}</p>
-                    </div>
-                  </div>
-                  <span className="text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-1 rounded-lg flex-shrink-0">Demo Available</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Main Diagnostic Workspace */}
-      <main id="diagnostics" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6 sm:space-y-8">
-        {qualityWarning && (
-          <div className="no-print p-4 sm:p-5 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-2xl flex items-start justify-between gap-4 shadow-sm">
-            <div className="flex items-start gap-3">
-              <div className="p-2 bg-amber-100 rounded-xl border border-amber-300 flex-shrink-0">
-                {qualityWarning.type === 'glare'
-                  ? <Sun className="w-5 h-5 text-amber-700" />
-                  : <AlertTriangle className="w-5 h-5 text-amber-700" />}
-              </div>
-              <div className="space-y-1 text-sm">
-                <p className="font-bold text-amber-900">
-                  {qualityWarning.type === 'glare'
-                    ? (lang === 'si'
-                        ? 'ඡායාරූපයේ ගුණාත්මක අවවාදය: අධික ආලෝකය / Flash දිලිසීම හඳුනාගෙන ඇත'
-                        : lang === 'ta'
-                        ? 'படத்தின் தர எச்சரிக்கை: அதிக ஒளி / ஃப்ளாஷ் பிரதிபலிப்பு கண்டறியப்பட்டது'
-                        : 'Image Quality Guardrail: Excessive Flash / Glare Detected')
-                    : (lang === 'si'
-                        ? 'ඡායාරූපයේ ගුණාත්මක අවවාදය: ඡායාරූපය බොඳ වී ඇත (Blurry)'
-                        : lang === 'ta'
-                        ? 'படத்தின் தர எச்சரிக்கை: புகைப்படம் மங்கலாக உள்ளது'
-                        : 'Image Quality Guardrail: Blurry Photo Detected')}
-                </p>
-                <p className="text-amber-900 font-medium">{qualityWarning.message}</p>
-                <p className="text-xs text-amber-800">
-                  {qualityWarning.type === 'glare'
-                    ? (lang === 'si'
-                        ? 'උපදෙස්: කැමරා Flash අක්‍රිය කර, සමතුලිත ස්වභාවික ආලෝකය යටතේ නැවත ඡායාරූපයක් ගන්න.'
-                        : lang === 'ta'
-                        ? 'குறிப்பு: கேமரா ஃப்ளாஷை அணைத்து, மென்மையான இயற்கை வெளிச்சத்தில் மீண்டும் புகைப்படம் எடுக்கவும்.'
-                        : 'Tip: Turn off camera flash and capture the lesion under soft, indirect daylight.')
-                    : (lang === 'si'
-                        ? 'උපදෙස්: කැමරාව සෙ.මී. 10-15ක් දුරින් ස්ථාවරව තබා, ලපය මත focus කර නැවත ඡායාරූපයක් ගන්න.'
-                        : lang === 'ta'
-                        ? 'குறிப்பு: கேமராவை 10-15 செ.மீ தூரத்தில் நிலையாகப் பிடித்து, சரியாக focus செய்து மீண்டும் எடுக்கவும்.'
-                        : 'Tip: Hold the camera steady 10–15 cm from the lesion and tap to lock sharp focus before capturing.')}
-                </p>
-                {canForceScan && file && (
-                  <div className="pt-2">
-                    <button
-                      type="button"
-                      onClick={() => submitDiagnostic(true)}
-                      disabled={loading}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-900 text-xs font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
-                    >
-                      <Scan className="w-3.5 h-3.5" />
-                      Bypass / Force Clinical Scan
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setQualityWarning(null);
-                setCanForceScan(false);
-              }}
-              aria-label="Dismiss image quality warning"
-              className="p-1 text-amber-700 hover:text-amber-950 hover:bg-amber-100 rounded-lg transition cursor-pointer flex-shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+        {screen === 'onboarding' && (
+          <OnboardingScreen
+            lang={lang}
+            onChangeLang={setLang}
+            onComplete={handleOnboardingComplete}
+          />
         )}
 
-        {error && (
-          <div className="no-print p-4 sm:p-5 bg-rose-50 border-2 border-rose-400 text-rose-900 rounded-2xl flex items-start justify-between gap-4 shadow-sm">
-            <div className="flex items-start gap-3">
-              <div className="p-2 bg-rose-100 rounded-xl border border-rose-300 flex-shrink-0">
-                <ShieldAlert className="w-5 h-5 text-rose-700" />
-              </div>
-              <div className="space-y-1.5 text-sm">
-                <p className="font-bold text-rose-900">
-                  {lang === 'si'
-                    ? 'සායනික වලංගුකරණ අනතුරු ඇඟවීම'
-                    : lang === 'ta'
-                    ? 'மருத்துவ சரிபார்ப்பு எச்சரிக்கை'
-                    : 'Clinical Validation Alert'}
-                </p>
-                <p className="font-medium text-rose-800">{error}</p>
-                {canForceScan && file && (
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => submitDiagnostic(true)}
-                      disabled={loading}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-rose-400 hover:bg-rose-100 text-rose-900 text-xs font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
-                    >
-                      <Scan className="w-3.5 h-3.5" />
-                      Bypass / Force Clinical Scan
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setCanForceScan(false);
-              }}
-              aria-label="Dismiss error alert"
-              className="p-1 text-rose-700 hover:text-rose-950 hover:bg-rose-100 rounded-lg transition cursor-pointer flex-shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+        {screen === 'auth' && (
+          <AuthScreen
+            lang={lang}
+            onChangeLang={setLang}
+            onAuthenticated={handleAuthenticated}
+          />
         )}
 
-        <div className="space-y-8">
-          
-          {/* Intake Console */}
-          <div className="flex flex-col gap-6">
-            <div className="no-print bg-white border border-slate-200/80 shadow-sm rounded-2xl p-4 sm:p-6 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Scan className="w-4 h-4 text-blue-600" /> {t.intakeTitle}
-              </h2>
-              <span className="text-[10px] text-slate-400 font-mono tracking-wider uppercase font-semibold">{t.intakeStage}</span>
-            </div>
-
-            <form onSubmit={handleAnalyze} className="space-y-5">
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="block text-xs font-semibold text-slate-700">{t.dermCapture}</label>
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                    <button
-                      type="button"
-                      onClick={startCamera}
-                      className="min-h-[44px] sm:min-h-0 px-2 text-xs sm:text-[11px] text-blue-600 hover:text-blue-700 transition flex items-center gap-1 cursor-pointer font-medium underline"
-                    >
-                      <Camera className="w-3.5 h-3.5" /> {t.liveCamera}
-                    </button>
-
-                    <button 
-                      type="button" 
-                      onClick={() => {
-                        fetch(DERM_SAMPLE_IMG)
-                          .then(res => res.blob())
-                          .then(blob => {
-                            const sampleFile = new File([blob], "sample_derm.jpg", { type: "image/jpeg" });
-                            setFile(sampleFile);
-                            setPreview(DERM_SAMPLE_IMG);
-                            setResult(null);
-                            setError(null);
-                            setQualityWarning(null);
-                            setCanForceScan(false);
-                          });
-                      }}
-                      className="min-h-[44px] sm:min-h-0 px-2 text-xs sm:text-[11px] text-slate-500 hover:text-slate-700 transition underline cursor-pointer font-medium"
-                    >
-                      {t.loadSample}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Hidden mobile camera & gallery inputs */}
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleImageChange}
-                  className="hidden"
-                />
-                <input
-                  ref={galleryInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageChange}
-                  className="hidden"
-                />
-
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openImageInput(galleryInputRef)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      openImageInput(galleryInputRef);
-                    }
-                  }}
-                  className="relative group border-2 border-dashed border-blue-200 hover:border-blue-400 rounded-xl p-4 flex flex-col items-center justify-center transition-all bg-slate-50/60 hover:bg-blue-50/30 min-h-[190px] sm:min-h-[200px] overflow-hidden cursor-pointer"
-                >
-                  {preview ? (
-                    <div className="relative w-full h-48">
-                      <img src={preview} alt="Lesion Preview" className="w-full h-full object-contain rounded-xl" />
-                      <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center rounded-xl backdrop-blur-xs">
-                        <span className="text-xs font-bold text-white">{t.replaceScan}</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="text-center space-y-2.5">
-                      <div className="p-3.5 bg-white border border-slate-200 rounded-2xl w-fit mx-auto text-blue-600 shadow-xs">
-                        <Upload className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-slate-900">{t.uploadPlaceholder}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">{t.uploadSubtext}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Dedicated Mobile Camera & Gallery Touch Picker */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => openImageInput(cameraInputRef)}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition shadow-xs cursor-pointer"
-                  >
-                    <Camera className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                    <span>
-                      {lang === 'si'
-                        ? 'ඡායාරූපයක් ගන්න (කැමරාව)'
-                        : lang === 'ta'
-                        ? 'புகைப்படம் எடு (கேமரா)'
-                        : 'Take Photo (Camera)'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openImageInput(galleryInputRef)}
-                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-bold transition shadow-xs cursor-pointer"
-                  >
-                    <ImageIcon className="w-4 h-4 text-slate-600 flex-shrink-0" />
-                    <span>
-                      {lang === 'si'
-                        ? 'ගැලරියෙන් උඩුගත කරන්න'
-                        : lang === 'ta'
-                        ? 'கேலரியில் இருந்து பதிவேற்று'
-                        : 'Upload from Gallery'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Zero-Retention Clinical Privacy Banner */}
-                <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-2.5 text-xs text-emerald-950">
-                  <div className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700 flex-shrink-0 mt-0.5">
-                    <Lock className="w-3.5 h-3.5" />
-                  </div>
-                  <p className="leading-relaxed font-medium">
-                    <span className="font-bold text-emerald-900">Zero-Retention Clinical Privacy:</span> Uploaded skin images are processed strictly in volatile memory for real-time AI inference and are never permanently stored on external servers.
-                  </p>
-                </div>
-              </div>
-
-              {/* Patient Metadata Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1">
-                    <User className="w-3.5 h-3.5 text-slate-400" /> {t.patientAge}
-                  </label>
-                  <input 
-                    type="number" 
-                    min="1" 
-                    max="105" 
-                    value={age} 
-                    onChange={(e) => setAge(e.target.value)}
-                    className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-700">{t.bioSex}</label>
-                  <select 
-                    value={sex} 
-                    onChange={(e) => setSex(e.target.value)}
-                    className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
-                  >
-                    <option value="male">{t.sexMale}</option>
-                    <option value="female">{t.sexFemale}</option>
-                    <option value="unknown">{t.sexUnknown}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" /> {t.anatLoc}
-                </label>
-                <select 
-                  value={loc} 
-                  onChange={(e) => setLoc(e.target.value)}
-                  className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition capitalize"
-                >
-                  {LOCALIZATIONS.map(item => (
-                    <option key={item.value} value={item.value}>
-                      {lang === 'en' ? item.en : `${item[lang] || item.en} (${item.en})`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* ABCDE Clinical Symptom Intake Checklist */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <Activity className="w-3.5 h-3.5 text-blue-600" />
-                      {symptomT.sectionTitle}
-                    </h3>
-                    <p className="text-[11px] text-slate-500">{symptomT.sectionSubtitle}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowSymptoms((prev) => !prev)}
-                    className="min-h-[44px] sm:min-h-0 text-[11px] font-semibold text-blue-600 hover:text-blue-700 px-3 py-1.5 rounded-lg bg-white border border-slate-200 transition cursor-pointer"
-                  >
-                    {showSymptoms ? symptomT.toggleHide : symptomT.toggleShow}
-                  </button>
-                </div>
-
-                {showSymptoms && (
-                  <div className="space-y-2.5 pt-1">
-                    <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={isEvolving}
-                        onChange={(e) => setIsEvolving(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0"
-                      />
-                      <span className="font-medium leading-snug">{symptomT.qEvolving}</span>
-                    </label>
-
-                    <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition cursor-pointer text-xs text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={isBleeding}
-                        onChange={(e) => setIsBleeding(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer flex-shrink-0"
-                      />
-                      <span className="font-medium leading-snug">{symptomT.qBleeding}</span>
-                    </label>
-
-                    <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={isItchy}
-                        onChange={(e) => setIsItchy(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0"
-                      />
-                      <span className="font-medium leading-snug">{symptomT.qItchy}</span>
-                    </label>
-
-                    <div className="space-y-1 pt-0.5">
-                      <label className="block text-xs font-semibold text-slate-700">{symptomT.qDuration}</label>
-                      <select
-                        value={duration}
-                        onChange={(e) => setDuration(e.target.value)}
-                        className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
-                      >
-                        {symptomT.durations.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {qualityWarning && (
-                <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl space-y-2 text-xs font-medium">
-                  <div className="flex items-center gap-2.5">
-                    <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0" />
-                    <span>{qualityWarning.message}</span>
-                  </div>
-                  {canForceScan && file && (
-                    <button
-                      type="button"
-                      onClick={() => submitDiagnostic(true)}
-                      disabled={loading}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
-                    >
-                      <Scan className="w-3.5 h-3.5" />
-                      Bypass / Force Clinical Scan
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {error && (
-                <div className="p-3.5 bg-rose-50 border-2 border-rose-300 text-rose-900 rounded-xl space-y-2 text-xs font-semibold">
-                  <div className="flex items-center gap-2.5">
-                    <ShieldAlert className="w-4 h-4 text-rose-700 flex-shrink-0" />
-                    <span>{error}</span>
-                  </div>
-                  {canForceScan && file && (
-                    <button
-                      type="button"
-                      onClick={() => submitDiagnostic(true)}
-                      disabled={loading}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-400 hover:bg-rose-100 text-rose-900 text-[11px] font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
-                    >
-                      <Scan className="w-3.5 h-3.5" />
-                      Bypass / Force Clinical Scan
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading || !file}
-                className="w-full min-h-[48px] py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-sm transition-all flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer text-sm"
-              >
-                {loading ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                    {t.runningBtn}
-                  </>
-                ) : (
-                  <>
-                    <HeartPulse className="w-4 h-4" /> {t.runBtn}
-                  </>
-                )}
-              </button>
-            </form>
-            </div>
-          </div>
-
-          {/* Diagnostic Report Section */}
-          <div className="space-y-6">
-            {result ? (
-              <div
-                id="printable-medical-report"
-                className={`space-y-6 rounded-2xl p-4 sm:p-6 shadow-sm ${
-                  result.prediction.is_uncertain
-                    ? 'bg-amber-50/40 border-2 border-amber-400'
-                    : 'bg-white border border-slate-200/80'
-                }`}
-              >
-                
-                {/* Confidence warning handled by primary inconclusive state */}
-
-                <div className="pb-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5">
-                    <img 
-                      src={LOGO_URL} 
-                      alt="Healora Logo" 
-                      className="w-12 h-12 rounded-xl object-cover ring-2 ring-blue-600/20"
+        {screen === 'app' && (
+          <>
+            {/* Adaptive Sticky Header: Mobile Compact Top Bar + Desktop Full Navigation Bar */}
+            <header className="no-print sticky top-0 z-30 bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 text-white shadow-md border-b border-blue-700/40">
+              {/* Mobile Top Bar (< 768px) */}
+              <div className="flex md:hidden items-center justify-between gap-2 px-4 py-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="relative flex-shrink-0">
+                    <img
+                      src={LOGO_URL}
+                      alt="Healora PRO"
+                      className="w-9 h-9 rounded-xl object-cover ring-2 ring-white/25"
                     />
-                    <div>
-                      <h2 className="text-xl font-black text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
-                        HEALORA PRO <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold">CLINICAL TRIAGE SUMMARY</span>
-                      </h2>
-                      <p className="text-xs text-slate-500">Certified Clinical AI Triage & Diagnostic Dossier</p>
-                    </div>
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-blue-900" />
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-                    <div className="sm:text-right">
-                      <p className="text-xs font-mono font-bold text-slate-700">
-                        Ref: {scanMeta?.refId || patientId}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {scanMeta?.timestamp || new Date().toLocaleString()}
-                      </p>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-base font-black tracking-tight">Healora</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/15 border border-white/25 font-bold text-cyan-200">
+                        PRO
+                      </span>
                     </div>
+                    <p className="text-[10px] text-blue-200 font-medium truncate">
+                      Clinical AI Dermatology
+                    </p>
+                  </div>
+                </div>
+
+                {/* Mobile Trilingual Switcher */}
+                <div className="flex items-center gap-0.5 bg-white/10 border border-white/20 rounded-xl p-0.5">
+                  <Globe className="w-3.5 h-3.5 text-blue-200 mx-1.5" />
+                  {[
+                    { code: 'en', label: 'EN' },
+                    { code: 'si', label: 'සිං' },
+                    { code: 'ta', label: 'தமி' },
+                  ].map((item) => (
                     <button
+                      key={item.code}
                       type="button"
-                      onClick={handleDownloadReferralPdf}
-                      disabled={isGeneratingPdf}
-                      className="no-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer disabled:opacity-60"
-                    >
-                      {isGeneratingPdf ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <FileText className="w-3.5 h-3.5" />
-                      )}
-                      Download Clinical Referral PDF
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.patientAge}</span>
-                    <span className="font-bold text-slate-800">{age} {t.yearsOld}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.bioSex}</span>
-                    <span className="font-bold text-slate-800 capitalize">
-                      {sex === 'male' ? t.sexMale : sex === 'female' ? t.sexFemale : t.sexUnknown}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">{t.anatLoc}</span>
-                    <span className="font-bold text-slate-800 capitalize">
-                      {LOCALIZATIONS.find(item => item.value === loc)?.[lang] || loc}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Inference Engine</span>
-                    <span className="font-bold text-blue-700">DenseNet121</span>
-                  </div>
-                  <div className="col-span-2 sm:col-span-4 pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-2 text-[11px]">
-                    <span className="font-bold text-slate-500 uppercase text-[10px]">ABCDE Symptoms:</span>
-                    <span className={`px-2 py-0.5 rounded-full border font-semibold ${isEvolving ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-white text-slate-600 border-slate-200'}`}>
-                      Evolving: {isEvolving ? 'Yes' : 'No'}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded-full border font-semibold ${isBleeding ? 'bg-rose-50 text-rose-800 border-rose-300' : 'bg-white text-slate-600 border-slate-200'}`}>
-                      Bleeding: {isBleeding ? 'Yes' : 'No'}
-                    </span>
-                    <span className={`px-2 py-0.5 rounded-full border font-semibold ${isItchy ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-white text-slate-600 border-slate-200'}`}>
-                      Itchy/Pain: {isItchy ? 'Yes' : 'No'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full border bg-white text-slate-700 border-slate-200 font-semibold">
-                      Duration: {duration}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-6">
-                  {Array.isArray(result.clinical_red_flags) && result.clinical_red_flags.length > 0 && (
-                    <div
-                      className={`p-4 sm:p-5 rounded-2xl border-2 flex items-start gap-3 shadow-xs ${
-                        result.prediction.symptom_escalated
-                          ? 'bg-rose-50 border-rose-400 text-rose-950'
-                          : 'bg-amber-50 border-amber-300 text-amber-950'
+                      onClick={() => setLang(item.code)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                        lang === item.code
+                          ? 'bg-white text-blue-900 shadow-xs'
+                          : 'text-blue-100 hover:bg-white/10'
                       }`}
                     >
-                      <ShieldAlert
-                        className={`w-5 h-5 flex-shrink-0 mt-0.5 ${
-                          result.prediction.symptom_escalated ? 'text-rose-700' : 'text-amber-700'
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Desktop Top Navigation Bar (>= 768px) */}
+              <div className="hidden md:flex items-center justify-between gap-4 max-w-7xl mx-auto px-6 py-3 w-full">
+                {/* Left: Logo */}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('home')}
+                  className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                >
+                  <div className="relative flex-shrink-0">
+                    <img
+                      src={LOGO_URL}
+                      alt="Healora PRO"
+                      className="w-10 h-10 rounded-xl object-cover ring-2 ring-white/25 group-hover:ring-cyan-300 transition"
+                    />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-blue-900" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-lg font-black tracking-tight text-white">Healora</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/15 border border-white/25 font-bold text-cyan-200">
+                        PRO
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-blue-200 font-medium uppercase tracking-wider truncate">
+                      Clinical AI Dermatology
+                    </p>
+                  </div>
+                </button>
+
+                {/* Center: Horizontal Navigation Tabs */}
+                <nav
+                  aria-label="Primary Desktop Navigation"
+                  className="flex items-center gap-1 bg-white/10 border border-white/15 rounded-2xl p-1"
+                >
+                  {navTabs.map((tab) => {
+                    const TabIcon = tab.icon;
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`flex items-center gap-2 px-3.5 lg:px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          isActive
+                            ? 'bg-white text-blue-900 shadow-sm'
+                            : 'text-blue-100 hover:text-white hover:bg-white/10'
+                        }`}
+                      >
+                        <TabIcon className={`w-4 h-4 ${isActive ? 'text-blue-600' : ''}`} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                {/* Right: EN/SI/TA Switcher + User/Logout Pill */}
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  <div className="flex items-center gap-0.5 bg-white/10 border border-white/20 rounded-xl p-1">
+                    <Globe className="w-3.5 h-3.5 text-blue-200 mx-1.5" />
+                    {[
+                      { code: 'en', label: 'EN' },
+                      { code: 'si', label: 'SI' },
+                      { code: 'ta', label: 'TA' },
+                    ].map((item) => (
+                      <button
+                        key={item.code}
+                        type="button"
+                        onClick={() => setLang(item.code)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                          lang === item.code
+                            ? 'bg-white text-blue-900 shadow-xs'
+                            : 'text-blue-100 hover:bg-white/10'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-2xl pl-3 pr-1.5 py-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('profile')}
+                      className="flex flex-col text-left cursor-pointer hover:opacity-90"
+                    >
+                      <span className="text-xs font-bold text-white leading-tight max-w-[130px] truncate">
+                        {currentUser?.name || 'User'}
+                      </span>
+                      <span className="text-[10px] text-cyan-200 font-semibold leading-tight max-w-[130px] truncate">
+                        {currentUser?.role || 'Patient'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      title="Log Out"
+                      aria-label="Log Out"
+                      className="p-2 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-100 hover:text-white border border-rose-400/30 transition cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </header>
+
+            {/* Main Content Area: full-bleed mobile w/ pb-20, max-w-7xl desktop executive layout */}
+            <main className="flex-1 w-full pb-20 md:pb-12 md:max-w-7xl md:mx-auto md:px-6 md:py-6">
+              {activeTab === 'home' && (
+                <HomeTab
+                  lang={lang}
+                  currentUser={currentUser}
+                  userScans={visibleHistory}
+                  onNavigateTab={setActiveTab}
+                  onOpenChat={() => setIsChatOpen(true)}
+                  onOpenVideo={() => setShowVideoModal(true)}
+                />
+              )}
+
+              {activeTab === 'scan' && (
+                <ScanTab
+                  lang={lang}
+                  currentUser={currentUser}
+                  result={result}
+                  setResult={setResult}
+                  preview={preview}
+                  setPreview={setPreview}
+                  onSaveHistoryEntry={handleSaveHistoryEntry}
+                  onOpenCompare={openEvolutionVisualizer}
+                  onOpenClinicianDrawer={() => setShowClinicianDrawer(true)}
+                  clinicianSaved={clinicianSaved}
+                  clinicianStatus={clinicianStatus}
+                  clinicianNotes={clinicianNotes}
+                  clinicianReviewer={clinicianReviewer}
+                />
+              )}
+
+              {activeTab === 'history' && (
+                <HistoryTab
+                  lang={lang}
+                  currentUser={currentUser}
+                  scans={visibleHistory}
+                  onClearHistory={handleClearHistory}
+                  onStartScan={() => setActiveTab('scan')}
+                />
+              )}
+
+              {activeTab === 'clinics' && (
+                <ClinicsTab
+                  lang={lang}
+                  userDistrict={currentUser?.district || 'colombo'}
+                  latestRiskLevel={latestRiskLevel}
+                />
+              )}
+
+              {activeTab === 'profile' && (
+                <ProfileTab
+                  lang={lang}
+                  onChangeLang={setLang}
+                  currentUser={currentUser}
+                  onUpdateDistrict={handleUpdateDistrict}
+                  zeroRetention={zeroRetention}
+                  onToggleZeroRetention={setZeroRetention}
+                  onOpenVideo={() => setShowVideoModal(true)}
+                  onReplayOnboarding={() => setScreen('onboarding')}
+                  onLogout={handleLogout}
+                />
+              )}
+            </main>
+
+            {/* Floating / Bottom Sheet Clinical AI Chatbot */}
+            <ClinicalChatbot
+              lang={lang}
+              scanResult={result}
+              onOpenVideo={() => setShowVideoModal(true)}
+              isOpen={isChatOpen}
+              onOpenChange={setIsChatOpen}
+            />
+
+            {/* Fixed Bottom Navigation Bar (Mobile < 768px only) */}
+            <nav
+              aria-label="Primary Mobile Navigation"
+              className="md:hidden no-print fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1.5 py-1.5 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
+            >
+              <div className="grid grid-cols-5 gap-1">
+                {navTabs.map((tab) => {
+                  const TabIcon = tab.icon;
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`min-h-[52px] rounded-2xl flex flex-col items-center justify-center gap-0.5 px-1 transition cursor-pointer ${
+                        isActive
+                          ? 'text-blue-700 bg-blue-50/90'
+                          : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100/70'
+                      }`}
+                    >
+                      <TabIcon
+                        className={`w-5 h-5 transition-transform ${
+                          isActive ? 'scale-110 text-blue-600' : ''
                         }`}
                       />
-                      <div className="space-y-1.5 text-xs sm:text-sm">
-                        <p
-                          className={`font-extrabold uppercase tracking-wide ${
-                            result.prediction.symptom_escalated ? 'text-rose-900' : 'text-amber-900'
-                          }`}
-                        >
-                          {result.prediction.symptom_escalated
-                            ? symptomT.redFlagsEscalatedTitle
-                            : symptomT.redFlagsNoteTitle}
-                        </p>
-                        <ul className="list-disc pl-4 space-y-1 font-medium">
-                          {result.clinical_red_flags.map((flag, idx) => (
-                            <li key={idx}>{flag}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  )}
-
-                  {result.prediction.is_uncertain && (
-                    <div className="p-4 sm:p-5 bg-amber-100 border-2 border-amber-400 rounded-2xl flex items-start gap-3 text-amber-950 shadow-xs">
-                      <AlertTriangle className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />
-                      <div className="space-y-1 text-xs sm:text-sm">
-                        <p className="font-extrabold uppercase tracking-wide text-amber-900">
-                          {lang === 'si'
-                            ? 'සායනික ආරක්ෂණ දැනුම්දීම: විශේෂඥ වෛද්‍ය පරීක්ෂාවක් නිර්දේශ කෙරේ'
-                            : lang === 'ta'
-                            ? 'மருத்துவ பாதுகாப்பு அறிவிப்பு: நிபுணர் பரிசோதனை பரிந்துரைக்கப்படுகிறது'
-                            : 'Clinical Safety Notice — In-Person Specialist Dermoscopy Recommended'}
-                        </p>
-                        <p className="font-medium text-amber-900">
-                          {lang === 'si'
-                            ? `AI විශ්වාසනීයත්වය (${result.prediction.confidence}%) 65% ආරක්ෂිත සීමාවට වඩා අඩු බැවින් මෙම ප්‍රතිඵලය අවිනිශ්චිත ලෙස සලකනු ලැබේ. නිවැරදි රෝග විනිශ්චය සඳහා චර්ම රෝග විශේෂඥ වෛද්‍යවරයෙකු ලවා සජීවී Dermoscopy පරීක්ෂාවක් සිදුකර ගන්න.`
-                            : lang === 'ta'
-                            ? `AI நம்பகத்தன்மை (${result.prediction.confidence}%) 65% பாதுகாப்பு வரம்பிற்கு கீழே உள்ளதால் இந்த முடிவு முடிவற்றதாகக் கருதப்படுகிறது. உறுதியான நோயறிதலுக்கு தோல் மருத்துவ நிபுணரிடம் நேரடி டெர்மோஸ்கோபி (Dermoscopy) பரிசோதனை செய்யுமாறு அறிவுறுத்தப்படுகிறது.`
-                            : `Model confidence (${result.prediction.confidence}%) is below the 65% clinical safety threshold. Please schedule an in-person dermoscopy evaluation with a board-certified dermatologist before drawing any diagnostic conclusions.`}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  <div
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-6 p-6 rounded-2xl border ${
-                      result.prediction.is_uncertain
-                        ? 'bg-amber-50 border-amber-300'
-                        : 'bg-slate-50 border-slate-100'
-                    }`}
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className={`text-[11px] font-bold uppercase tracking-wider ${result.prediction.is_uncertain ? 'text-amber-800' : 'text-slate-500'}`}>
-                          {t.primaryClass}
-                        </span>
-                        <span className="text-xs px-2 py-0.5 rounded bg-white text-blue-700 font-mono border border-slate-200 font-semibold">
-                          {result.prediction.code}
-                        </span>
-                      </div>
-                      <h3 className={`text-2xl sm:text-3xl font-black tracking-tight ${result.prediction.is_uncertain ? 'text-amber-950' : 'text-slate-900'}`}>
-                        {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis)}
-                      </h3>
-                      <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${getRiskMeta(result.prediction.risk_level).badge}`}>
-                        {getRiskMeta(result.prediction.risk_level).icon}
-                        {getRiskMeta(result.prediction.risk_level).label[lang]}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-4">
-                      <div className="relative w-24 h-24 flex items-center justify-center">
-                        <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                          <path
-                            className={result.prediction.is_uncertain ? 'stroke-amber-200' : 'stroke-slate-200'}
-                            strokeWidth="3.2"
-                            fill="none"
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                          <path
-                            className={`${getRiskMeta(result.prediction.risk_level).ring} transition-all duration-1000`}
-                            strokeDasharray={`${result.prediction.confidence}, 100`}
-                            strokeWidth="3.2"
-                            strokeLinecap="round"
-                            fill="none"
-                            d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                          />
-                        </svg>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                          <span className="text-lg font-black text-slate-900 leading-none">{result.prediction.confidence}%</span>
-                          <span className="text-[9px] text-slate-500 font-semibold mt-0.5 uppercase">{t.matchScore}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {result.heatmap_overlay && (
-                    <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl space-y-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                          {lang === 'en' ? 'Explainable AI: Morphological Attention Map' : lang === 'si' ? 'Explainable AI: රෝග නිශ්චය නිරීක්ෂණ කලාපය' : 'விளக்கமளிக்கும் AI: கவன வரைபடம்'}
-                        </span>
-                        <span className="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-mono font-bold">
-                          Grad-CAM Active
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 w-full pt-2">
-                        <div className="text-center space-y-3">
-                          <div className="w-full h-56 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
-                            <img src={preview} alt="Lesion Input" className="w-full h-full object-contain" />
-                          </div>
-                          <p className="text-xs text-slate-600 font-semibold">
-                            {lang === 'en' ? 'Clinical Dermoscopy' : lang === 'si' ? 'සායනික ඡායාරූපය' : 'மருத்துவ புகைப்படம்'}
-                          </p>
-                        </div>
-                        <div className="text-center space-y-3">
-                          <div className="w-full h-56 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 border border-blue-200 relative group flex items-center justify-center">
-                            <img src={result.heatmap_overlay} alt="Attention Overlay" className="w-full h-full object-contain transition-opacity duration-300 group-hover:opacity-0" />
-                            <img src={preview} alt="Base" className="w-full h-full object-contain absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-                            <div className="absolute bottom-3 right-3 px-2.5 py-1 bg-black/60 backdrop-blur-sm rounded text-[10px] text-white font-mono pointer-events-none">Hover to compare</div>
-                          </div>
-                          <p className="text-xs text-blue-700 font-bold">
-                            {lang === 'en' ? 'Deep Attention Heatmap' : lang === 'si' ? 'ස්නායුක අවධානම් කලාපය (Heatmap)' : 'AI கவன ஈர்ப்பு வரைபடம்'}
-                          </p>
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-slate-500 leading-relaxed italic">
-                        {lang === 'en' 
-                          ? '*Warm hues (red/yellow) delineate the critical structural pigments utilized by DenseNet121 layers to establish risk tiers.'
-                          : lang === 'si'
-                          ? '*රතු සහ කහ පැහැයෙන් ඉස්මතු වන්නේ DenseNet121 මඟින් රෝග විනිශ්චය සඳහා වැඩිම අවධානයක් යොමු කළ ලපයේ අක්‍රමවත් කොටස්ය.'
-                          : '*DenseNet121 மாதிரியால் நோய் அபாயத்தை நிர்ணயிக்க கவனிக்கப்பட்ட முக்கிய பகுதிகள் சிவப்பாகக் காட்டப்படுகின்றன.'}
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-blue-600" /> {t.diffSpectrum}
-                    </h4>
-                    <div className="space-y-2">
-                      {result.class_probabilities.map((item) => {
-                        const isTop = item.code === result.prediction.code;
-                        return (
-                          <div key={item.code} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/60 space-y-1">
-                            <div className="flex justify-between items-center text-xs">
-                              <span className={`font-semibold ${isTop ? 'text-blue-700' : 'text-slate-700'}`}>
-                                {getLocalizedDisease(item.code, item.label)} <span className="text-slate-400 font-mono text-[10px]">({item.code})</span>
-                              </span>
-                              <span className={`font-bold ${isTop ? 'text-blue-600' : 'text-slate-500'}`}>
-                                {item.probability}%
-                              </span>
-                            </div>
-                            <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                              <div 
-                                className={`h-full rounded-full bg-gradient-to-r ${
-                                  isTop ? getRiskMeta(item.risk).fill : 'from-slate-400 to-slate-500'
-                                }`}
-                                style={{ width: `${item.probability}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                <div className={`border-2 rounded-3xl p-6 space-y-5 ${getRiskMeta(result.prediction.risk_level).containerClass}`}>
-                  <div className="flex items-center justify-between border-b border-black/5 pb-3">
-                    <div className="flex items-center gap-3">
-                      <img 
-                        src={DOCTOR_IMG} 
-                        alt="Doctor" 
-                        className="w-10 h-10 rounded-xl object-cover ring-1 ring-blue-500/20"
-                      />
-                      <div>
-                        <h4 className="text-base font-black text-slate-900">{t.directivesTitle}</h4>
-                        <p className="text-[11px] font-bold text-slate-500">PROTOCOL: {getRiskMeta(result.prediction.risk_level).label[lang].toUpperCase()}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4 pt-1">
-                    {getRiskMeta(result.prediction.risk_level).impression && (
-                      <div className={`p-4 border rounded-2xl text-sm font-medium ${getRiskMeta(result.prediction.risk_level).impressionClass}`}>
-                        <div className="flex items-center gap-2 mb-1">
-                          <Sparkles className="w-4 h-4 opacity-70" />
-                          <span className="font-bold tracking-wide uppercase text-xs opacity-90">
-                            {{ en: 'Clinical Impression', si: 'සායනික නිගමනය', ta: 'மருத்துவ முடிவு' }[lang]}
-                          </span>
-                        </div>
-                        <p className="leading-relaxed opacity-95">
-                          {getRiskMeta(result.prediction.risk_level).impression}
-                        </p>
-                      </div>
-                    )}
-                    
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {getRiskMeta(result.prediction.risk_level).advice.map((item, idx) => {
-                        const hasTitle = item.includes(':');
-                        const title = hasTitle ? item.split(':')[0] : `Step ${idx + 1}`;
-                        const content = hasTitle ? item.substring(item.indexOf(':') + 1).trim() : item;
-                        
-                        return (
-                          <div key={idx} className="flex flex-col p-4 bg-slate-50 border border-slate-200/80 rounded-2xl shadow-sm hover:shadow-md transition duration-300">
-                            <div className="flex items-center gap-2 mb-2">
-                              <div className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center flex-shrink-0 shadow-sm">
-                                {getInstructionIcon(title)}
-                              </div>
-                              <h5 className="text-sm font-bold text-slate-900 leading-tight">
-                                {title}
-                              </h5>
-                            </div>
-                            <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                              {content}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="no-print flex flex-col sm:flex-row flex-wrap items-center gap-3 pt-4 border-t border-slate-200/60">
-                    <button
-                      type="button"
-                      onClick={handleDownloadReferralPdf}
-                      disabled={isGeneratingPdf}
-                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
-                    >
-                      {isGeneratingPdf ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <FileText className="w-3.5 h-3.5" />
-                      )}
-                      Download Clinical Referral PDF
+                      <span
+                        className={`text-[10px] leading-tight truncate max-w-full ${
+                          isActive ? 'font-extrabold text-blue-700' : 'font-semibold'
+                        }`}
+                      >
+                        {tab.label}
+                      </span>
                     </button>
-                    <button 
-                      type="button"
-                      onClick={openEvolutionVisualizer}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-                    >
-                      <GitCompare className="w-4 h-4" /> Track Lesion Evolution (ABCDE: E)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setClinicianMode(true);
-                        setShowClinicianDrawer(true);
-                      }}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition shadow-xs cursor-pointer"
-                    >
-                      <ClipboardCheck className="w-4 h-4" />
-                      {clinicianSaved ? 'Edit Clinician Review' : 'Clinician Review Mode'}
-                    </button>
-                    <button 
-                      type="button"
-                      onClick={() => window.print()}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white shadow-xs transition cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Print Clinical Summary
-                    </button>
-                  </div>
+                  );
+                })}
+              </div>
+            </nav>
+          </>
+        )}
 
-                  {(clinicianSaved || clinicianNotes.trim()) && (
-                    <div className="p-4 rounded-2xl bg-blue-50/80 border-2 border-blue-200 space-y-2 text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-extrabold text-blue-900 uppercase tracking-wide flex items-center gap-1.5">
-                          <ClipboardCheck className="w-4 h-4 text-blue-700" />
-                          Clinician Second-Opinion Review
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-blue-600 text-white font-bold text-[11px]">
-                          {clinicianStatus}
-                        </span>
-                      </div>
-                      <p className="text-slate-800 font-medium leading-relaxed">
-                        {clinicianNotes.trim() || 'No additional narrative notes entered.'}
-                      </p>
-                      <p className="text-[11px] text-slate-500 font-semibold">
-                        Reviewed by: {clinicianReviewer || currentUser?.name || 'Consultant Dermatologist'}
-                      </p>
-                    </div>
-                  )}
-
-                  <p className="text-[10px] text-slate-400 pt-3 border-t border-black/5 leading-normal">
-                    {t.disclaimer}
-                  </p>
+        {/* Demo Walkthrough Video Modal */}
+        {showVideoModal && (
+          <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="bg-slate-900 rounded-3xl max-w-3xl w-full overflow-hidden shadow-2xl border border-slate-700">
+              <div className="flex items-center justify-between p-4 border-b border-slate-800">
+                <div className="flex items-center gap-2 text-white font-bold text-xs">
+                  <Play className="w-4 h-4 fill-red-500 text-red-500" />
+                  <span>Healora PRO Walkthrough</span>
                 </div>
-
-                {/* Sri Lanka Government Dermatology Clinic Finder */}
-                <ClinicFinder lang={lang} riskLevel={result.prediction.risk_level} />
-
+                <button
+                  type="button"
+                  onClick={() => setShowVideoModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-            ) : (
-              <div className="no-print h-full min-h-[440px] bg-white border border-dashed border-slate-300 rounded-3xl p-10 flex flex-col items-center justify-center text-center space-y-4">
-                <div className="p-4 bg-blue-50 rounded-2xl text-blue-600">
-                  <Activity className="w-8 h-8 opacity-80" />
-                </div>
-                <div className="max-w-sm space-y-1.5">
-                  <h3 className="text-base font-bold text-slate-800">{t.awaitingTitle}</h3>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    {t.awaitingDesc}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-          
-          <ClinicalReferralNetwork lang={lang} />
-
-          {/* Interactive Anatomical Skin Map */}
-          <AnatomicalSkinMap activeSite={loc} lang={lang} />
-
-        </div>
-      </main>
-
-
-
-      {/* Prevention & Skin Health */}
-      <section id="prevention" className="no-print py-12 sm:py-16 border-t border-slate-200 bg-slate-50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-blue-600">{t.prevTag}</span>
-              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{t.prevTitle}</h2>
-            </div>
-            <p className="text-xs text-slate-500 max-w-md">
-              {t.prevDesc}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-3 shadow-xs">
-              <div className="p-3 bg-blue-100 text-blue-700 rounded-2xl w-fit">
-                <Sun className="w-6 h-6" />
-              </div>
-              <h4 className="text-base font-bold text-slate-900">{t.spfTitle}</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {t.spfDesc}
-              </p>
-            </div>
-
-            <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-3 shadow-xs">
-              <div className="p-3 bg-indigo-100 text-indigo-700 rounded-2xl w-fit">
-                <Eye className="w-6 h-6" />
-              </div>
-              <h4 className="text-base font-bold text-slate-900">{t.peakTitle}</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {t.peakDesc}
-              </p>
-            </div>
-
-            <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-3 shadow-xs">
-              <div className="p-3 bg-emerald-100 text-emerald-700 rounded-2xl w-fit">
-                <Calendar className="w-6 h-6" />
-              </div>
-              <h4 className="text-base font-bold text-slate-900">{t.examTitle}</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {t.examDesc}
-              </p>
-            </div>
-
-            <div className="p-6 rounded-3xl bg-white border border-slate-200 space-y-3 shadow-xs">
-              <div className="p-3 bg-purple-100 text-purple-700 rounded-2xl w-fit">
-                <Droplets className="w-6 h-6" />
-              </div>
-              <h4 className="text-base font-bold text-slate-900">{t.moistTitle}</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {t.moistDesc}
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ABCDE Clinical Guide */}
-      <section id="guidelines" className="no-print py-12 sm:py-16 border-t border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-          <div className="space-y-1">
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">{t.abcdeTag}</span>
-            <h2 className="text-2xl font-black text-slate-900">{t.abcdeTitle}</h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {[
-              { 
-                letter: 'A', 
-                title: lang === 'en' ? 'Asymmetry' : lang === 'si' ? 'අසමමිතික බව (Asymmetry)' : 'சீரற்ற தன்மை (Asymmetry)', 
-                desc: lang === 'en' 
-                  ? 'One half does not match the other in geometric contour or elevation.' 
-                  : lang === 'si' 
-                  ? 'ලපයේ එක් අර්ධයක් අනෙක් අර්ධයට වඩා හැඩයෙන් හෝ උසින් වෙනස් වීම.'
-                  : 'மச்சத்தின் ஒரு பாதி மற்ற பாதியுடன் வடிவிலோ அல்லது உயரத்திலோ பொருந்தாமல் இருத்தல்.'
-              },
-              { 
-                letter: 'B', 
-                title: lang === 'en' ? 'Border' : lang === 'si' ? 'දාරවල අක්‍රමවත් බව (Border)' : 'ஒழுங்கற்ற விளிம்புகள் (Border)', 
-                desc: lang === 'en' 
-                  ? 'Edges are notched, scalloped, ragged, or poorly demarcated from surrounding skin.' 
-                  : lang === 'si' 
-                  ? 'ලපයේ වටේ දාර කඩතොලු සහිත හෝ අපැහැදිලි ලෙස විසිරී පැවතීම.'
-                  : 'விளிம்புகள் பிளவுபட்டு, ஒழுங்கற்ற அல்லது மங்கலான விளிம்புகளாகக் காணப்படுதல்.'
-              },
-              { 
-                letter: 'C', 
-                title: lang === 'en' ? 'Color' : lang === 'si' ? 'වර්ණයේ විවිධත්වය (Color)' : 'நிற வேறுபாடு (Color)', 
-                desc: lang === 'en' 
-                  ? 'Uneven shades ranging from dark tan and black to abnormal red, white, or blue.' 
-                  : lang === 'si' 
-                  ? 'දුඹුරු, කළු, රතු, සුදු හෝ නිල් වැනි විවිධ වර්ණ කිහිපයක් එකම ලපයේ තිබීම.'
-                  : 'ஒரே மச்சத்தில் பழுப்பு, கருப்பு, சிவப்பு அல்லது நீலம் போன்ற பல நிறங்கள் காணப்படுதல்.'
-              },
-              { 
-                letter: 'D', 
-                title: lang === 'en' ? 'Diameter' : lang === 'si' ? 'විෂ්කම්භය (Diameter)' : 'விட்டம் (Diameter)', 
-                desc: lang === 'en' 
-                  ? 'Larger than 6 millimeters (pencil eraser diameter), though melanomas can be smaller.' 
-                  : lang === 'si' 
-                  ? 'පැන්සලක මකන කැබැල්ලකට වඩා (6mm ට වඩා) විශාල වීම.'
-                  : 'அளவு 6 மிமீ (பென்சில் அழிப்பான் விட்டம்) விட பெரிதாக இருத்தல்.'
-              },
-              { 
-                letter: 'E', 
-                title: lang === 'en' ? 'Evolving' : lang === 'si' ? 'කාලයත් සමඟ වෙනස්වීම (Evolving)' : 'மாற்றமடைதல் (Evolving)', 
-                desc: lang === 'en' 
-                  ? 'Significant changes in size, shape, surface elevation, or new symptoms like itching or bleeding.' 
-                  : lang === 'si' 
-                  ? 'ප්‍රමාණය, හැඩය, කැසීම හෝ ලේ ගැලීම වැනි නව ලක්ෂණ කාලයත් සමඟ ඇතිවීම.'
-                  : 'அளவு, வடிவம் மாறுதல் அல்லது அரிப்பு, ரத்தப்போக்கு போன்ற புதிய அறிகுறிகள் தோன்றுதல்.'
-              }
-            ].map((rule) => (
-              <div key={rule.letter} className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 shadow-xs">
-                <span className="text-3xl font-black text-blue-600">{rule.letter}</span>
-                <h4 className="text-sm font-bold text-slate-900">{rule.title}</h4>
-                <p className="text-xs text-slate-600 leading-relaxed">{rule.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── 🎬 YOUTUBE DEMO VIDEO MODAL ── */}
-      {showVideoModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-slate-900 rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl border border-slate-700 space-y-0">
-            <div className="flex items-center justify-between p-4 px-6 border-b border-slate-800 bg-slate-900/90">
-              <div className="flex items-center gap-2 text-white font-bold text-sm">
-                <Play className="w-4 h-4 fill-red-500 text-red-500" />
-                <span>Healora PRO — Clinical Demonstration Walkthrough</span>
-              </div>
-              <button 
-                onClick={() => setShowVideoModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="relative w-full pb-[56.25%] bg-black">
-              <iframe 
-                className="absolute top-0 left-0 w-full h-full"
-                src="https://www.youtube.com/embed/pN-PZn656C4?autoplay=1&rel=0" 
-                title="Healora PRO Demo Video"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
-                allowFullScreen
-              />
-            </div>
-
-            <div className="p-4 bg-slate-900/80 text-xs text-slate-400 flex items-center justify-between">
-              <span>Full Clinical Pipeline: Multimodal Metadata • Grad-CAM XAI • Longitudinal Tracking</span>
-              <button
-                onClick={() => setShowVideoModal(false)}
-                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold transition cursor-pointer"
-              >
-                Close Video
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Side-by-Side Longitudinal Comparison Modal */}
-      {showCompareModal && compareItems.scan1 && compareItems.scan2 && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-4xl w-full space-y-6 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <GitCompare className="w-5 h-5 text-blue-600" /> {modalLabels.title}
-                </h3>
-                <p className="text-xs text-slate-500">{modalLabels.subtitle}</p>
-              </div>
-              <button 
-                onClick={() => setShowCompareModal(false)} 
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4 shadow-sm">
-                <div className="flex justify-between items-center text-xs">
-                  <span className="font-bold text-slate-500 uppercase tracking-wider">{modalLabels.baseline}</span>
-                  <select 
-                    onChange={handleBaselineChange}
-                    defaultValue="3_months"
-                    className="font-mono text-slate-700 bg-white px-2 py-1.5 rounded border border-slate-200 shadow-xs text-[10px] sm:text-xs outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-                  >
-                    <option value="3_months">June 2026 (3 Months Ago) - 4.2mm (58%)</option>
-                    <option value="6_months">March 2026 (6 Months Ago) - 4.0mm (55%)</option>
-                    <option value="1_year">September 2025 (1 Year Ago) - 3.8mm (52%)</option>
-                    <option value="upload">Upload Custom Prior Scan...</option>
-                  </select>
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleCustomImageUpload}
-                  />
-                </div>
-                {compareItems.scan1.imagePreview && (
-                  <img 
-                    src={compareItems.scan1.imagePreview} 
-                    alt="Baseline" 
-                    className="w-full h-48 object-cover bg-black rounded-xl shadow-inner border border-slate-200"
-                    style={{ filter: 'contrast(1.05) brightness(0.98)' }}
-                  />
-                )}
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="p-3 bg-white border border-slate-200 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.diameter}</p>
-                    <p className="text-sm font-bold text-slate-800">{compareItems.scan1.diameter || "~4.2mm"}</p>
-                  </div>
-                  <div className="p-3 bg-white border border-slate-200 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.confidence}</p>
-                    <p className="text-sm font-bold text-blue-600">{compareItems.scan1.confidence}{compareItems.scan1.confidence !== 'N/A' && '%'}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-4 shadow-sm relative">
-                <div className="absolute top-0 right-0 -mt-2 -mr-2 flex h-4 w-4">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-4 w-4 bg-blue-500"></span>
-                </div>
-                <div className="flex justify-between items-center text-xs">
-                  <span className="font-bold text-blue-700 uppercase tracking-wider">{modalLabels.current}</span>
-                  <span className="font-mono text-blue-800 bg-blue-100 px-2 py-1 rounded border border-blue-200 shadow-xs">{compareItems.scan2.date}</span>
-                </div>
-                
-                {compareItems.scan2.imagePreview && (
-                  <div className="relative w-full h-48 rounded-xl overflow-hidden border border-blue-200 shadow-inner group">
-                    <img src={compareItems.scan2.heatmap || compareItems.scan2.imagePreview} alt="Current Overlay" className="w-full h-full object-cover bg-black absolute inset-0 transition-opacity duration-300 group-hover:opacity-0" />
-                    <img src={compareItems.scan2.imagePreview} alt="Current Base" className="w-full h-full object-cover bg-black absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-                    <div className="absolute bottom-2 right-2 px-2 py-1 bg-black/60 backdrop-blur-sm rounded text-[9px] text-white font-mono pointer-events-none">Hover to hide Grad-CAM</div>
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="p-3 bg-white border border-blue-100 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.diameter}</p>
-                    <p className="text-sm font-bold text-slate-900">{compareItems.scan2.diameter || "~4.5mm"}</p>
-                  </div>
-                  <div className="p-3 bg-white border border-blue-100 rounded-xl">
-                    <p className="text-[10px] text-slate-400 font-bold uppercase">{modalLabels.confidence}</p>
-                    <p className="text-sm font-bold text-blue-600">{compareItems.scan2.confidence}%</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-5 bg-slate-900 text-white rounded-2xl flex flex-col gap-4">
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <Activity className="w-5 h-5 text-emerald-400" />
-                  <span className="font-bold text-sm">{modalLabels.morphTitle}</span>
-                </div>
-                {isAnalyzingCustomScan && (
-                  <div className="flex items-center gap-1.5 px-3 py-1 bg-slate-800 rounded-full border border-slate-700">
-                    <RefreshCw className="w-3.5 h-3.5 text-blue-400 animate-spin" />
-                    <span className="text-[10px] font-bold text-blue-400 uppercase tracking-widest">Running AI Alignment...</span>
-                  </div>
-                )}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">{modalLabels.surfaceChange}</p>
-                  <p className="text-sm font-medium text-emerald-400">{compareItems.metrics?.areaChange || "+7.1% (Within Stable Limits)"}</p>
-                  <div className="mt-2 inline-flex items-center px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    {compareItems.metrics?.areaTag || "Benign Stability"}
-                  </div>
-                </div>
-                <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">{modalLabels.colorDelta}</p>
-                  <p className="text-sm font-medium text-slate-200">{compareItems.metrics?.colorDelta || "Stable Pigment Distribution"}</p>
-                </div>
-                <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
-                  <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1">{modalLabels.clinicalEvo}</p>
-                  <p className="text-sm font-medium text-slate-200">{compareItems.metrics?.evolutionStatus || "No Rapid Atypia Detected"}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-center mt-2">
-              <button
-                onClick={() => setShowCompareModal(false)}
-                className="px-6 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition cursor-pointer"
-              >
-                {modalLabels.close}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Live Webcam Modal Viewfinder */}
-      {showCameraModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Camera className="w-4 h-4 text-blue-600" /> Clinical Viewfinder (Live Lesion Capture)
-              </h3>
-              <button 
-                onClick={stopCamera} 
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="relative rounded-2xl overflow-hidden bg-black aspect-video flex items-center justify-center">
-              <video 
-                id="webcam-feed"
-                autoPlay 
-                playsInline 
-                ref={(ref) => { if (ref && videoStream) ref.srcObject = videoStream; }}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                <div className="w-44 h-44 border-2 border-dashed border-emerald-400/80 rounded-full animate-pulse" />
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-500 text-center">
-              Align the suspicious lesion within the circular reticle and ensure sufficient lighting.
-            </p>
-
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={stopCamera}
-                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={captureFromVideo}
-                className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition shadow-sm cursor-pointer"
-              >
-                Capture Dermoscopy
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Clinician Second-Opinion Review Drawer */}
-      {showClinicianDrawer && (
-        <div className="no-print fixed inset-0 z-[95] flex justify-end">
-          <div
-            className="absolute inset-0 bg-slate-900/50 backdrop-blur-xs cursor-pointer"
-            onClick={() => setShowClinicianDrawer(false)}
-          />
-          <div className="relative w-full max-w-md h-full bg-white shadow-2xl flex flex-col border-l border-slate-200">
-            <div className="p-6 bg-blue-900 text-white flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-black flex items-center gap-2">
-                  <ClipboardCheck className="w-5 h-5 text-emerald-300" />
-                  Clinician Second-Opinion
-                </h3>
-                <p className="text-xs text-blue-200 mt-0.5">
-                  Append dermatologist verification & clinical notes to the Referral PDF.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowClinicianDrawer(false)}
-                aria-label="Close Clinician Review Drawer"
-                className="p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setClinicianSaved(true);
-                setClinicianMode(true);
-                setShowClinicianDrawer(false);
-              }}
-              className="flex-1 overflow-y-auto p-6 space-y-5"
-            >
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700">
-                  Reviewing Physician / Dermatologist
-                </label>
-                <input
-                  type="text"
-                  value={clinicianReviewer}
-                  onChange={(e) => setClinicianReviewer(e.target.value)}
-                  placeholder={currentUser?.name || 'Dr. Nuwan Perera (MD, Dermatology)'}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              <div className="relative w-full pb-[56.25%] bg-black">
+                <iframe
+                  className="absolute top-0 left-0 w-full h-full"
+                  src="https://www.youtube.com/embed/pN-PZn656C4?autoplay=1&rel=0"
+                  title="Healora PRO Demo Video"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
                 />
               </div>
+              <div className="p-3 bg-slate-900 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowVideoModal(false)}
+                  className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
-              <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-700">
-                  Confirmation / Override Status
-                </label>
-                <div className="space-y-2">
+        {/* Clinician Second-Opinion Review Sheet / Side Drawer */}
+        {showClinicianDrawer && (
+          <div className="fixed inset-0 z-50 flex flex-col justify-end md:flex-row md:justify-end">
+            <div
+              className="absolute inset-0 bg-slate-900/55 backdrop-blur-xs"
+              onClick={() => setShowClinicianDrawer(false)}
+            />
+            <div className="relative w-full md:max-w-md max-h-[88vh] md:max-h-full md:h-full bg-white rounded-t-3xl md:rounded-none shadow-2xl border-t md:border-t-0 md:border-l border-slate-200 flex flex-col overflow-hidden">
+              <div className="p-4 bg-blue-900 text-white flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black flex items-center gap-2">
+                    <ClipboardCheck className="w-4 h-4 text-emerald-300" />
+                    Clinician Second-Opinion
+                  </h3>
+                  <p className="text-[11px] text-blue-200 mt-0.5">
+                    Append verification & notes to Referral PDF
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowClinicianDrawer(false)}
+                  className="p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setClinicianSaved(true);
+                  setShowClinicianDrawer(false);
+                }}
+                className="flex-1 overflow-y-auto p-4 space-y-4"
+              >
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Reviewing Physician / Dermatologist
+                  </label>
+                  <input
+                    type="text"
+                    value={clinicianReviewer}
+                    onChange={(e) => setClinicianReviewer(e.target.value)}
+                    placeholder={currentUser?.name || 'Dr. Nuwan Perera (MD)'}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Confirmation / Override Status
+                  </label>
                   {[
                     'AI Screening Confirmed',
                     'Benign — Routine Follow-up',
-                    'Biopsy Recommended'
+                    'Biopsy Recommended',
                   ].map((option) => (
                     <label
                       key={option}
-                      className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
                         clinicianStatus === option
                           ? 'bg-blue-50 border-blue-400 text-blue-900'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-300'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
                       }`}
                     >
                       <input
@@ -2845,225 +722,196 @@ export default function App() {
                         value={option}
                         checked={clinicianStatus === option}
                         onChange={(e) => setClinicianStatus(e.target.value)}
-                        className="text-blue-600 focus:ring-blue-500 cursor-pointer"
                       />
                       <span>{option}</span>
                     </label>
                   ))}
                 </div>
-              </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700">
-                  Clinical & Dermoscopic Notes
-                </label>
-                <textarea
-                  rows={5}
-                  value={clinicianNotes}
-                  onChange={(e) => setClinicianNotes(e.target.value)}
-                  placeholder="Enter dermoscopic pigment network observations, margins, differential notes, or biopsy instructions..."
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
-                />
-              </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Clinical & Dermoscopic Notes
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={clinicianNotes}
+                    onChange={(e) => setClinicianNotes(e.target.value)}
+                    placeholder="Enter pigment network observations or biopsy instructions..."
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:border-blue-500"
+                  />
+                </div>
 
-              <div className="flex gap-3 pt-2">
+                <div className="flex gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClinicianSaved(false);
+                      setClinicianNotes('');
+                      setClinicianStatus('AI Screening Confirmed');
+                      setShowClinicianDrawer(false);
+                    }}
+                    className="flex-1 min-h-[42px] rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 min-h-[42px] rounded-xl bg-blue-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Save to Dossier
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Longitudinal Evolution Comparison Modal */}
+        {showCompareModal && compareItems.scan1 && compareItems.scan2 && (
+          <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 md:p-6">
+            <div className="bg-white rounded-3xl p-4 md:p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto space-y-4 md:space-y-5 shadow-2xl border border-slate-200">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm md:text-base font-bold text-slate-900 flex items-center gap-1.5">
+                    <GitCompare className="w-4 h-4 md:w-5 md:h-5 text-blue-600 flex-shrink-0" />
+                    <span className="truncate">{modalLabels.title}</span>
+                  </h3>
+                  <p className="text-[11px] md:text-xs text-slate-500">{modalLabels.subtitle}</p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setClinicianSaved(false);
-                    setClinicianNotes('');
-                    setClinicianStatus('AI Screening Confirmed');
-                    setClinicianMode(false);
-                    setShowClinicianDrawer(false);
-                  }}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer"
-                >
-                  Clear Review
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
-                >
-                  Save to Referral Dossier
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Auth Modal */}
-      {showAuthModal && (
-        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-8 max-w-sm w-full space-y-6 shadow-2xl">
-            <div className="flex justify-between items-center">
-              <h3 className="text-xl font-black text-slate-900">Sign In</h3>
-              <button onClick={() => setShowAuthModal(false)} className="text-slate-400 hover:bg-slate-100 p-1.5 rounded-lg transition cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Full Name (Optional)</label>
-                <input 
-                  type="text" 
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  placeholder="Dr. John Doe"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Email Address</label>
-                <input 
-                  type="email" 
-                  required
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="name@domain.com"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
-                <input 
-                  type="password" 
-                  required
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                />
-              </div>
-              <button 
-                type="submit"
-                className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition shadow-sm cursor-pointer mt-2"
-              >
-                Sign In to Clinical Suite
-              </button>
-            </form>
-
-            <div className="pt-4 border-t border-slate-100 space-y-3">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center">Quick Demo Login</p>
-              <div className="flex gap-2">
-                <button 
-                  onClick={() => prefillDemo('clinician')}
-                  className="flex-1 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <Stethoscope className="w-3.5 h-3.5" /> Doctor Demo
-                </button>
-                <button 
-                  onClick={() => prefillDemo('patient')}
-                  className="flex-1 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <User className="w-3.5 h-3.5" /> Patient Demo
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* History Drawer */}
-      {showHistoryDrawer && (() => {
-        const isClinician = currentUser?.role?.includes('Dermatologist');
-        const displayHistory = !currentUser ? [] : (isClinician ? historyList : historyList.filter(s => s.userEmail === currentUser.email));
-        
-        return (
-          <div className="fixed inset-0 z-[90] flex justify-end">
-            <div 
-              className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm cursor-pointer transition-opacity" 
-              onClick={() => setShowHistoryDrawer(false)}
-            />
-            <div className="relative w-full max-w-xl h-full bg-slate-50 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300">
-              <div className="flex items-center justify-between p-6 bg-white border-b border-slate-200">
-                <div className="space-y-1">
-                  <h3 className="text-xl font-black text-slate-900 flex items-center gap-2">
-                    <History className="w-5 h-5 text-blue-600" /> {isClinician ? 'Clinical Triage Registry' : 'My Scan History'}
-                  </h3>
-                  <p className="text-xs text-slate-500">{isClinician ? 'Scan Archive & Longitudinal Monitoring' : 'Your Personal Scan Records'}</p>
-                </div>
-                <button 
-                  onClick={() => setShowHistoryDrawer(false)}
-                  className="text-slate-400 hover:text-slate-600 p-2 rounded-xl hover:bg-slate-100 transition cursor-pointer"
+                  onClick={() => setShowCompareModal(false)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              
-              <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                {!currentUser ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-70 pt-20">
-                    <User className="w-12 h-12 text-slate-300" />
-                    <p className="text-sm font-semibold text-slate-500">Sign in to view your scan history</p>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">
+                      {modalLabels.baseline}
+                    </span>
+                    <select
+                      onChange={handleBaselineChange}
+                      defaultValue="3_months"
+                      className="text-[11px] font-semibold bg-white px-2 py-1 rounded-lg border border-slate-200 cursor-pointer"
+                    >
+                      <option value="3_months">3 Months Ago</option>
+                      <option value="6_months">6 Months Ago</option>
+                      <option value="1_year">1 Year Ago</option>
+                      <option value="upload">Upload Prior Scan...</option>
+                    </select>
+                    <input
+                      type="file"
+                      ref={compareFileInputRef}
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleCustomCompareUpload}
+                    />
                   </div>
-                ) : displayHistory.length > 0 ? (
-                  <>
-                    <div className="flex justify-end mb-4">
-                      <button 
-                        onClick={clearHistory}
-                        className="flex items-center gap-1.5 text-xs text-rose-600 hover:text-rose-700 font-semibold px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Clear Registry
-                      </button>
+                  {compareItems.scan1.imagePreview && (
+                    <img
+                      src={compareItems.scan1.imagePreview}
+                      alt="Baseline"
+                      className="w-full h-36 object-cover bg-black rounded-xl border border-slate-200"
+                    />
+                  )}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2 bg-white rounded-xl border border-slate-200">
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                        {modalLabels.diameter}
+                      </span>
+                      <span className="font-bold text-slate-800">{compareItems.scan1.diameter}</span>
                     </div>
-                    {displayHistory.map((entry, idx) => (
-                      <div key={idx} className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-3">
-                        <div className="flex gap-4">
-                          {entry.imagePreview ? (
-                            <img 
-                              src={entry.imagePreview} 
-                              alt="Scan Thumbnail" 
-                              onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/150x150/f8fafc/94a3b8?text=No+Image'; }}
-                              className="w-16 h-16 rounded-xl object-cover border border-slate-200 flex-shrink-0" 
-                            />
-                          ) : (
-                            <div className="w-16 h-16 rounded-xl bg-slate-100 border border-slate-200 flex-shrink-0 flex items-center justify-center">
-                              <History className="w-6 h-6 text-slate-300" />
-                            </div>
-                          )}
-                          <div className="flex-1 flex justify-between items-start">
-                            <div>
-                              <span className="font-mono text-xs font-bold text-slate-500">{entry.id}</span>
-                              <h4 className="font-bold text-slate-900 mt-0.5">{getLocalizedDisease(entry.code, entry.diagnosis)}</h4>
-                            </div>
-                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${getRiskMeta(entry.risk).badge}`}>
-                              {getRiskMeta(entry.risk).label[lang]}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-4 text-xs text-slate-500 border-t border-slate-100 pt-3">
-                          <span className="flex items-center gap-1"><Calendar className="w-3.5 h-3.5" /> {entry.date}</span>
-                          <span className="flex items-center gap-1"><User className="w-3.5 h-3.5" /> {entry.age} yrs • {entry.sex}</span>
-                          <span className="flex items-center gap-1"><Activity className="w-3.5 h-3.5 text-blue-600" /> {entry.confidence}%</span>
-                        </div>
-                      </div>
-                    ))}
-                  </>
-                ) : (
-                  <div className="h-full flex flex-col items-center justify-center text-center space-y-4 opacity-70 pt-20">
-                    <History className="w-12 h-12 text-slate-300" />
-                    <p className="text-sm font-semibold text-slate-500">No prior patient scans found.</p>
+                    <div className="p-2 bg-white rounded-xl border border-slate-200">
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                        {modalLabels.confidence}
+                      </span>
+                      <span className="font-bold text-blue-600">
+                        {compareItems.scan1.confidence}
+                        {compareItems.scan1.confidence !== 'N/A' && '%'}
+                      </span>
+                    </div>
                   </div>
-                )}
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-blue-700 uppercase">
+                      {modalLabels.current}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
+                      {compareItems.scan2.date}
+                    </span>
+                  </div>
+                  {compareItems.scan2.imagePreview && (
+                    <img
+                      src={compareItems.scan2.heatmap || compareItems.scan2.imagePreview}
+                      alt="Current Scan"
+                      className="w-full h-36 object-cover bg-black rounded-xl border border-blue-200"
+                    />
+                  )}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2 bg-white rounded-xl border border-blue-100">
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                        {modalLabels.diameter}
+                      </span>
+                      <span className="font-bold text-slate-900">{compareItems.scan2.diameter}</span>
+                    </div>
+                    <div className="p-2 bg-white rounded-xl border border-blue-100">
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                        {modalLabels.confidence}
+                      </span>
+                      <span className="font-bold text-blue-600">
+                        {compareItems.scan2.confidence}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
+
+              <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold flex items-center gap-1.5">
+                    <Activity className="w-4 h-4 text-emerald-400" />
+                    {modalLabels.morphTitle}
+                  </span>
+                  {isAnalyzingCustomScan && (
+                    <RefreshCw className="w-3.5 h-3.5 text-blue-400 animate-spin" />
+                  )}
+                </div>
+                <div className="grid grid-cols-1 gap-2 text-xs">
+                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                    <p className="text-[9px] text-slate-400 font-bold uppercase">
+                      {modalLabels.surfaceChange}
+                    </p>
+                    <p className="font-semibold text-emerald-400 mt-0.5">
+                      {compareItems.metrics?.areaChange}
+                    </p>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                    <p className="text-[9px] text-slate-400 font-bold uppercase">
+                      {modalLabels.colorDelta}
+                    </p>
+                    <p className="font-medium text-slate-200 mt-0.5">
+                      {compareItems.metrics?.colorDelta}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowCompareModal(false)}
+                className="w-full min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs cursor-pointer"
+              >
+                {modalLabels.close}
+              </button>
             </div>
           </div>
-        );
-      })()}
-      {/* Footer */}
-      <footer className="no-print border-t border-slate-200 py-10 px-6 text-xs text-slate-500 bg-white">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <img src={LOGO_URL} alt="Healora" className="w-6 h-6 rounded-lg object-cover" />
-            <span className="font-bold text-slate-800">Healora AI Diagnostics</span>
-          </div>
-          <p>© 2026 Healora Health AI Inc. All rights reserved.</p>
-        </div>
-      </footer>
-
-      {/* Floating Clinical Chatbot */}
-      <ClinicalChatbot lang={lang} scanResult={result} onOpenVideo={() => setShowVideoModal(true)} />
+        )}
     </div>
   );
 }

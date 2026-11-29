@@ -1,0 +1,1112 @@
+import React, { useState, useRef } from 'react';
+import {
+  Upload,
+  ShieldAlert,
+  Sparkles,
+  RefreshCw,
+  Info,
+  ShieldCheck,
+  HeartPulse,
+  Activity,
+  Stethoscope,
+  AlertTriangle,
+  Download,
+  FileText,
+  Scan,
+  Layers,
+  User,
+  MapPin,
+  Lock,
+  ClipboardCheck,
+  Sun,
+  Eye,
+  Calendar,
+  Camera,
+  Image as ImageIcon,
+  X,
+  GitCompare,
+} from 'lucide-react';
+import {
+  API_BASE_URL,
+  LOGO_URL,
+  DERM_SAMPLE_IMG,
+  DOCTOR_IMG,
+  LOCALIZATIONS,
+  I18N,
+  SYMPTOM_I18N,
+  getRiskMeta,
+  getLocalizedDisease,
+  createThumbnailDataUrl,
+} from '../data/clinicalData';
+import { generateClinicalReferralPdf } from '../utils/pdfGenerator';
+import ClinicFinder from '../ClinicFinder';
+import AnatomicalSkinMap from '../AnatomicalSkinMap';
+
+export default function ScanTab({
+  lang = 'en',
+  currentUser,
+  result,
+  setResult,
+  onSaveHistoryEntry,
+  onOpenCompare,
+  onOpenClinicianDrawer,
+  clinicianSaved = false,
+  clinicianStatus = 'AI Screening Confirmed',
+  clinicianNotes = '',
+  clinicianReviewer = '',
+  preview,
+  setPreview,
+}) {
+  const t = I18N[lang] || I18N.en;
+  const symptomT = SYMPTOM_I18N[lang] || SYMPTOM_I18N.en;
+
+  const [file, setFile] = useState(null);
+  const [patientId] = useState(
+    () => `PAT-2026-${Math.floor(1000 + Math.random() * 9000)}`
+  );
+  const [age, setAge] = useState(48);
+  const [sex, setSex] = useState('male');
+  const [loc, setLoc] = useState('back');
+  const [isEvolving, setIsEvolving] = useState(false);
+  const [isBleeding, setIsBleeding] = useState(false);
+  const [isItchy, setIsItchy] = useState(false);
+  const [duration, setDuration] = useState('Less than 1 month');
+  const [showSymptoms, setShowSymptoms] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [scanMeta, setScanMeta] = useState(null);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [error, setError] = useState(null);
+  const [qualityWarning, setQualityWarning] = useState(null);
+  const [canForceScan, setCanForceScan] = useState(false);
+  const [heatmapView, setHeatmapView] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth >= 768 ? 'split' : 'heatmap'
+  ); // 'heatmap' | 'original' | 'split'
+
+  // Live Camera Modal States
+  const [showCameraModal, setShowCameraModal] = useState(false);
+  const [videoStream, setVideoStream] = useState(null);
+
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
+  const resultsTopRef = useRef(null);
+
+  const startCamera = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+      setVideoStream(stream);
+      setShowCameraModal(true);
+    } catch (err) {
+      setError(`Camera access unavailable: ${err.message}. Use "Take Photo (Camera)" or "Gallery" below.`);
+    }
+  };
+
+  const stopCamera = () => {
+    if (videoStream) {
+      videoStream.getTracks().forEach((track) => track.stop());
+      setVideoStream(null);
+    }
+    setShowCameraModal(false);
+  };
+
+  const captureFromVideo = () => {
+    const videoEl = document.getElementById('webcam-feed-mobile');
+    if (!videoEl) return;
+
+    const canvas = document.createElement('canvas');
+    const width = videoEl.videoWidth || 640;
+    const height = videoEl.videoHeight || 480;
+    const size = Math.min(width, height);
+
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const startX = (width - size) / 2;
+    const startY = (height - size) / 2;
+    ctx.drawImage(videoEl, startX, startY, size, size, 0, 0, size, size);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const capturedFile = new File([blob], `live_lesion_${Date.now()}.jpg`, {
+          type: 'image/jpeg',
+        });
+        setFile(capturedFile);
+        setPreview(URL.createObjectURL(capturedFile));
+        setResult(null);
+        setError(null);
+        setQualityWarning(null);
+        setCanForceScan(false);
+        stopCamera();
+      },
+      'image/jpeg',
+      0.95
+    );
+  };
+
+  const handleImageChange = (e) => {
+    const selected = e.target.files?.[0];
+    if (selected) {
+      setFile(selected);
+      setPreview(URL.createObjectURL(selected));
+      setResult(null);
+      setError(null);
+      setQualityWarning(null);
+      setCanForceScan(false);
+    }
+    e.target.value = '';
+  };
+
+  const handleLoadSample = async () => {
+    try {
+      const res = await fetch(DERM_SAMPLE_IMG);
+      const blob = await res.blob();
+      const sampleFile = new File([blob], 'sample_derm.jpg', { type: 'image/jpeg' });
+      setFile(sampleFile);
+      setPreview(DERM_SAMPLE_IMG);
+      setResult(null);
+      setError(null);
+      setQualityWarning(null);
+      setCanForceScan(false);
+    } catch {
+      setError('Could not load sample dermoscopy image.');
+    }
+  };
+
+  const submitDiagnostic = async (forceScan = false) => {
+    if (!file) {
+      const errs = {
+        en: 'Please capture or upload a dermoscopic scan before initiating analysis.',
+        si: 'විශ්ලේෂණය ආරම්භ කිරීමට පෙර කරුණාකර සමේ ඡායාරූපයක් ලබාදෙන්න.',
+        ta: 'பகுப்பாய்வைத் தொடங்குவதற்கு முன் தோல் புகைப்படத்தை உள்ளிடவும்.',
+      };
+      setError(errs[lang] || errs.en);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setQualityWarning(null);
+    setCanForceScan(false);
+
+    const formData = new FormData();
+    formData.append('image', file);
+    formData.append('age', age);
+    formData.append('sex', sex);
+    formData.append('localization', loc);
+    formData.append('is_evolving', String(isEvolving));
+    formData.append('is_bleeding', String(isBleeding));
+    formData.append('is_itchy', String(isItchy));
+    formData.append('duration', duration);
+    formData.append('force_scan', String(forceScan));
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/predict`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok) {
+        const detail = data?.detail || data?.error || 'Diagnostic engine returned an error.';
+        setResult(null);
+        if (res.status === 400) {
+          setCanForceScan(true);
+        }
+        if (/blurry|well-focused/i.test(detail)) {
+          setQualityWarning({ type: 'blur', message: detail });
+          return;
+        }
+        if (/glare|excessive lighting|flash|overexpos/i.test(detail)) {
+          setQualityWarning({ type: 'glare', message: detail });
+          return;
+        }
+        throw new Error(detail);
+      }
+
+      const now = new Date();
+      const scanTimestamp = now.toLocaleString();
+      const uniqueRefId = `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(
+        1000 + Math.random() * 9000
+      )}`;
+
+      setScanMeta({ refId: uniqueRefId, timestamp: scanTimestamp });
+      setCanForceScan(false);
+      setResult(data);
+
+      // Build persistent thumbnail for localStorage scan history
+      const persistentThumb = await createThumbnailDataUrl(preview, 180);
+
+      const newEntry = {
+        id: patientId,
+        refId: uniqueRefId,
+        date: now.toLocaleDateString('en-CA'),
+        formattedTimestamp: scanTimestamp,
+        timestamp: Date.now(),
+        age,
+        sex,
+        loc,
+        duration,
+        symptoms: { isEvolving, isBleeding, isItchy },
+        userEmail: currentUser ? currentUser.email : 'guest',
+        diagnosis: data.prediction.diagnosis,
+        code: data.prediction.code,
+        confidence: data.prediction.confidence,
+        risk: data.prediction.risk_level,
+        symptomEscalated: Boolean(data.prediction.symptom_escalated),
+        clinicalRedFlags: data.clinical_red_flags || [],
+        classProbabilities: data.class_probabilities || [],
+        imagePreview: persistentThumb || (preview?.startsWith('http') ? preview : null),
+      };
+
+      onSaveHistoryEntry?.(newEntry);
+
+      setTimeout(() => {
+        resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
+    } catch (err) {
+      const genericErr = {
+        en: 'Failed to establish a connection with Healora Engine.',
+        si: 'Healora පද්ධතිය සමඟ සම්බන්ධතාව අසාර්ථක විය.',
+        ta: 'ஹீலோரா தொகுதியுடன் இணைக்க முடியவில்லை.',
+      };
+      setError(err.message || genericErr[lang] || genericErr.en);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAnalyze = (e) => {
+    e.preventDefault();
+    submitDiagnostic(false);
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!result || isGeneratingPdf) return;
+    setIsGeneratingPdf(true);
+    try {
+      await generateClinicalReferralPdf({
+        result,
+        preview,
+        patientId,
+        age,
+        sex,
+        loc,
+        duration,
+        isEvolving,
+        isBleeding,
+        isItchy,
+        scanMeta,
+        clinicianSaved,
+        clinicianNotes,
+        clinicianStatus,
+        clinicianReviewer,
+        currentUser,
+      });
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  const getInstructionIcon = (title) => {
+    const lower = title.toLowerCase();
+    if (lower.includes('surveillance') || lower.includes('monitor'))
+      return <Eye className="w-4 h-4 text-blue-600" />;
+    if (lower.includes('photoprotection') || lower.includes('uv') || lower.includes('shield'))
+      return <ShieldCheck className="w-4 h-4 text-blue-600" />;
+    if (lower.includes('red-flag') || lower.includes('intervention') || lower.includes('trauma'))
+      return <AlertTriangle className="w-4 h-4 text-blue-600" />;
+    if (lower.includes('follow-up') || lower.includes('booking'))
+      return <Calendar className="w-4 h-4 text-blue-600" />;
+    if (lower.includes('referral') || lower.includes('consultation'))
+      return <Stethoscope className="w-4 h-4 text-blue-600" />;
+    if (lower.includes('handoff')) return <Download className="w-4 h-4 text-blue-600" />;
+    if (lower.includes('quality check')) return <Camera className="w-4 h-4 text-blue-600" />;
+    return <Info className="w-4 h-4 text-blue-600" />;
+  };
+
+  const riskMeta = result ? getRiskMeta(result.prediction.risk_level, lang) : null;
+
+  return (
+    <div className="px-4 py-4 md:px-0 md:py-0 space-y-6">
+      {/* Quality Warning Banner */}
+      {qualityWarning && (
+        <div className="p-4 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-2xl flex items-start justify-between gap-3 shadow-xs">
+          <div className="flex items-start gap-2.5">
+            <div className="p-1.5 bg-amber-100 rounded-xl border border-amber-300 flex-shrink-0">
+              {qualityWarning.type === 'glare' ? (
+                <Sun className="w-4 h-4 text-amber-700" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-700" />
+              )}
+            </div>
+            <div className="space-y-1 text-xs">
+              <p className="font-bold text-amber-900">
+                {qualityWarning.type === 'glare'
+                  ? 'Image Quality Guardrail: Excessive Flash / Glare'
+                  : 'Image Quality Guardrail: Blurry Photo Detected'}
+              </p>
+              <p className="text-amber-900 font-medium">{qualityWarning.message}</p>
+              {canForceScan && file && (
+                <button
+                  type="button"
+                  onClick={() => submitDiagnostic(true)}
+                  disabled={loading}
+                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  <Scan className="w-3.5 h-3.5" />
+                  Bypass / Force Clinical Scan
+                </button>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setQualityWarning(null);
+              setCanForceScan(false);
+            }}
+            className="p-1 text-amber-700 hover:bg-amber-100 rounded-lg cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Validation / API Error Banner */}
+      {error && (
+        <div className="p-4 bg-rose-50 border-2 border-rose-400 text-rose-900 rounded-2xl flex items-start justify-between gap-3 shadow-xs">
+          <div className="flex items-start gap-2.5">
+            <div className="p-1.5 bg-rose-100 rounded-xl border border-rose-300 flex-shrink-0">
+              <ShieldAlert className="w-4 h-4 text-rose-700" />
+            </div>
+            <div className="space-y-1 text-xs">
+              <p className="font-bold text-rose-900">Clinical Validation Alert</p>
+              <p className="font-medium text-rose-800">{error}</p>
+              {canForceScan && file && (
+                <button
+                  type="button"
+                  onClick={() => submitDiagnostic(true)}
+                  disabled={loading}
+                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-400 hover:bg-rose-100 text-rose-900 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                >
+                  <Scan className="w-3.5 h-3.5" />
+                  Bypass / Force Clinical Scan
+                </button>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setCanForceScan(false);
+            }}
+            className="p-1 text-rose-700 hover:bg-rose-100 rounded-lg cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Responsive 12-Column Diagnostic Grid (5 cols Intake / 7 cols Results on Desktop) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+      {/* Diagnostic Intake Card */}
+      <div className="lg:col-span-5 bg-white border border-slate-200/80 shadow-xs rounded-3xl p-4 md:p-5 space-y-5">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+            <Scan className="w-4 h-4 text-blue-600" /> {t.intakeTitle}
+          </h2>
+          <span className="text-[10px] text-slate-400 font-mono uppercase font-bold">
+            {t.intakeStage}
+          </span>
+        </div>
+
+        <form onSubmit={handleAnalyze} className="space-y-4">
+          {/* Capture & Upload Controls */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-700">{t.dermCapture}</label>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={startCamera}
+                  className="text-[11px] text-blue-600 hover:text-blue-700 font-bold flex items-center gap-1 underline cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" /> {t.liveCamera}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadSample}
+                  className="text-[11px] text-slate-500 hover:text-slate-700 font-semibold underline cursor-pointer"
+                >
+                  {t.loadSample}
+                </button>
+              </div>
+            </div>
+
+            {/* Hidden Native Mobile Camera (capture="environment") & Gallery Inputs */}
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleImageChange}
+              className="hidden"
+            />
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageChange}
+              className="hidden"
+            />
+
+            {/* Preview Dropzone */}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => galleryInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  galleryInputRef.current?.click();
+                }
+              }}
+              className="relative group border-2 border-dashed border-blue-200 hover:border-blue-400 rounded-2xl p-3 flex flex-col items-center justify-center transition bg-slate-50/70 min-h-[175px] overflow-hidden cursor-pointer"
+            >
+              {preview ? (
+                <div className="relative w-full h-44">
+                  <img
+                    src={preview}
+                    alt="Lesion Preview"
+                    className="w-full h-full object-contain rounded-xl"
+                  />
+                  <div className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[10px] font-bold">
+                    {t.replaceScan}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-center space-y-2 py-3">
+                  <div className="p-3 bg-white border border-slate-200 rounded-2xl w-fit mx-auto text-blue-600 shadow-xs">
+                    <Upload className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">{t.uploadPlaceholder}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{t.uploadSubtext}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Camera & Gallery Action Buttons */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition cursor-pointer"
+              >
+                <Camera className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                <span>
+                  {lang === 'si'
+                    ? 'කැමරාව'
+                    : lang === 'ta'
+                    ? 'கேமரா'
+                    : 'Camera Scan'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => galleryInputRef.current?.click()}
+                className="min-h-[46px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-bold transition cursor-pointer"
+              >
+                <ImageIcon className="w-4 h-4 text-slate-600 flex-shrink-0" />
+                <span>
+                  {lang === 'si'
+                    ? 'ගැලරිය'
+                    : lang === 'ta'
+                    ? 'கேலரி'
+                    : 'Gallery'}
+                </span>
+              </button>
+            </div>
+
+            {/* Zero-Retention Banner */}
+            <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-2 text-[11px] text-emerald-950">
+              <Lock className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0 mt-0.5" />
+              <p className="leading-snug font-medium">
+                <span className="font-bold">Zero-Retention Privacy:</span> Processed in volatile RAM only; never stored permanently on external servers.
+              </p>
+            </div>
+          </div>
+
+          {/* Patient Metadata */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                <User className="w-3.5 h-3.5 text-slate-400" /> {t.patientAge}
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="105"
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                className="w-full min-h-[44px] bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:border-blue-500 outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-700">{t.bioSex}</label>
+              <select
+                value={sex}
+                onChange={(e) => setSex(e.target.value)}
+                className="w-full min-h-[44px] bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:border-blue-500 outline-none"
+              >
+                <option value="male">{t.sexMale}</option>
+                <option value="female">{t.sexFemale}</option>
+                <option value="unknown">{t.sexUnknown}</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-slate-400" /> {t.anatLoc}
+            </label>
+            <select
+              value={loc}
+              onChange={(e) => setLoc(e.target.value)}
+              className="w-full min-h-[44px] bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm text-slate-800 focus:border-blue-500 outline-none capitalize"
+            >
+              {LOCALIZATIONS.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {lang === 'en' ? item.en : `${item[lang] || item.en} (${item.en})`}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* ABCDE Symptom Checklist */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-blue-600" />
+                  {symptomT.sectionTitle}
+                </h3>
+                <p className="text-[10px] text-slate-500">{symptomT.sectionSubtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSymptoms((p) => !p)}
+                className="text-[11px] font-bold text-blue-600 px-2.5 py-1 rounded-lg bg-white border border-slate-200 cursor-pointer"
+              >
+                {showSymptoms ? symptomT.toggleHide : symptomT.toggleShow}
+              </button>
+            </div>
+
+            {showSymptoms && (
+              <div className="space-y-2 pt-1">
+                <label className="min-h-[42px] flex items-center gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isEvolving}
+                    onChange={(e) => setIsEvolving(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 flex-shrink-0"
+                  />
+                  <span className="font-medium leading-snug">{symptomT.qEvolving}</span>
+                </label>
+
+                <label className="min-h-[42px] flex items-center gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isBleeding}
+                    onChange={(e) => setIsBleeding(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-rose-600 flex-shrink-0"
+                  />
+                  <span className="font-medium leading-snug">{symptomT.qBleeding}</span>
+                </label>
+
+                <label className="min-h-[42px] flex items-center gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isItchy}
+                    onChange={(e) => setIsItchy(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 flex-shrink-0"
+                  />
+                  <span className="font-medium leading-snug">{symptomT.qItchy}</span>
+                </label>
+
+                <div className="space-y-1 pt-0.5">
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    {symptomT.qDuration}
+                  </label>
+                  <select
+                    value={duration}
+                    onChange={(e) => setDuration(e.target.value)}
+                    className="w-full min-h-[42px] bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 outline-none"
+                  >
+                    {symptomT.durations.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Analyze CTA */}
+          <button
+            type="submit"
+            disabled={loading || !file}
+            className="w-full min-h-[50px] py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-2xl shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer text-sm"
+          >
+            {loading ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                {t.runningBtn}
+              </>
+            ) : (
+              <>
+                <HeartPulse className="w-4 h-4" />
+                {t.runBtn}
+              </>
+            )}
+          </button>
+        </form>
+      </div>
+
+      {/* Results Section */}
+      <div ref={resultsTopRef} className="lg:col-span-7">
+        {result && riskMeta ? (
+          <div
+            id="printable-medical-report"
+            className={`space-y-4 rounded-3xl p-4 shadow-sm ${
+              result.prediction.is_uncertain
+                ? 'bg-amber-50/40 border-2 border-amber-400'
+                : 'bg-white border border-slate-200/80'
+            }`}
+          >
+            {/* Dossier Header */}
+            <div className="pb-3 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={LOGO_URL}
+                  alt="Healora Logo"
+                  className="w-10 h-10 rounded-xl object-cover ring-2 ring-blue-600/20 flex-shrink-0"
+                />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-slate-900 truncate">
+                    CLINICAL TRIAGE SUMMARY
+                  </h3>
+                  <p className="text-[10px] font-mono text-slate-500 truncate">
+                    Ref: {scanMeta?.refId || patientId}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={isGeneratingPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shadow-xs transition cursor-pointer disabled:opacity-60 flex-shrink-0"
+              >
+                {isGeneratingPdf ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileText className="w-3.5 h-3.5" />
+                )}
+                PDF
+              </button>
+            </div>
+
+            {/* Red Flags */}
+            {Array.isArray(result.clinical_red_flags) && result.clinical_red_flags.length > 0 && (
+              <div
+                className={`p-3.5 rounded-2xl border-2 flex items-start gap-2.5 text-xs ${
+                  result.prediction.symptom_escalated
+                    ? 'bg-rose-50 border-rose-400 text-rose-950'
+                    : 'bg-amber-50 border-amber-300 text-amber-950'
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4 text-rose-700 flex-shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-extrabold uppercase tracking-wide text-[11px]">
+                    {result.prediction.symptom_escalated
+                      ? symptomT.redFlagsEscalatedTitle
+                      : symptomT.redFlagsNoteTitle}
+                  </p>
+                  <ul className="list-disc pl-4 space-y-1 font-medium">
+                    {result.clinical_red_flags.map((flag, i) => (
+                      <li key={i}>{flag}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+
+            {/* 65% Clinical Safety Notice */}
+            {result.prediction.is_uncertain && (
+              <div className="p-3.5 bg-amber-100 border-2 border-amber-400 rounded-2xl flex items-start gap-2.5 text-amber-950 text-xs">
+                <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-extrabold uppercase text-[11px]">
+                    Clinical Safety Notice — Specialist Dermoscopy Recommended
+                  </p>
+                  <p className="font-medium leading-relaxed">
+                    Model confidence ({result.prediction.confidence}%) is below the 65% clinical safety threshold. Please schedule an in-person dermoscopy evaluation.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Primary Classification + Confidence Ring */}
+            <div
+              className={`flex items-center justify-between gap-3 p-4 rounded-2xl border ${
+                result.prediction.is_uncertain
+                  ? 'bg-amber-50 border-amber-300'
+                  : 'bg-slate-50 border-slate-200'
+              }`}
+            >
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    {t.primaryClass}
+                  </span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-white text-blue-700 font-mono border border-slate-200 font-bold">
+                    {result.prediction.code}
+                  </span>
+                </div>
+                <h3 className="text-lg font-black text-slate-900 leading-tight">
+                  {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis, lang)}
+                </h3>
+                <div
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${riskMeta.badge}`}
+                >
+                  {riskMeta.icon}
+                  <span>{riskMeta.label[lang]}</span>
+                </div>
+              </div>
+
+              <div className="relative w-20 h-20 flex items-center justify-center flex-shrink-0">
+                <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                  <path
+                    className={result.prediction.is_uncertain ? 'stroke-amber-200' : 'stroke-slate-200'}
+                    strokeWidth="3.5"
+                    fill="none"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                  />
+                  <path
+                    className={`${riskMeta.ring} transition-all duration-1000`}
+                    strokeDasharray={`${result.prediction.confidence}, 100`}
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    fill="none"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="text-sm font-black text-slate-900 leading-none">
+                    {result.prediction.confidence}%
+                  </span>
+                  <span className="text-[8px] text-slate-500 font-bold uppercase mt-0.5">
+                    {t.matchScore}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Grad-CAM Explainable AI Heatmap */}
+            {result.heatmap_overlay && (
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                    Grad-CAM Attention Map
+                  </span>
+                  <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-0.5">
+                    {[
+                      { id: 'heatmap', label: 'Heatmap' },
+                      { id: 'original', label: 'Original' },
+                      { id: 'split', label: 'Both' },
+                    ].map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setHeatmapView(mode.id)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                          heatmapView === mode.id
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {heatmapView === 'split' ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5 text-center">
+                      <img
+                        src={preview}
+                        alt="Original Dermoscopy"
+                        className="w-full h-36 md:h-60 object-contain rounded-xl bg-white border border-slate-200"
+                      />
+                      <span className="text-[10px] md:text-xs font-semibold text-slate-500 block">Original Dermoscopy</span>
+                    </div>
+                    <div className="space-y-1.5 text-center">
+                      <img
+                        src={result.heatmap_overlay}
+                        alt="Grad-CAM Heatmap"
+                        className="w-full h-36 md:h-60 object-contain rounded-xl bg-white border border-blue-200"
+                      />
+                      <span className="text-[10px] md:text-xs font-bold text-blue-700 block">Grad-CAM Heatmap</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="w-full h-56 md:h-72 rounded-2xl overflow-hidden bg-white border border-blue-200 flex items-center justify-center">
+                    <img
+                      src={heatmapView === 'original' ? preview : result.heatmap_overlay}
+                      alt={heatmapView === 'original' ? 'Original Lesion' : 'Grad-CAM Heatmap'}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                )}
+
+                <p className="text-[10px] text-slate-500 leading-relaxed italic">
+                  *Warm hues (red/yellow) highlight structural pigment regions driving DenseNet-121 triage classification.
+                </p>
+              </div>
+            )}
+
+            {/* Differential Class Probabilities */}
+            <div className="space-y-2">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-blue-600" /> {t.diffSpectrum}
+              </h4>
+              <div className="space-y-1.5">
+                {result.class_probabilities.map((item) => {
+                  const isTop = item.code === result.prediction.code;
+                  return (
+                    <div
+                      key={item.code}
+                      className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 space-y-1"
+                    >
+                      <div className="flex justify-between items-center text-[11px]">
+                        <span className={`font-semibold ${isTop ? 'text-blue-700' : 'text-slate-700'}`}>
+                          {getLocalizedDisease(item.code, item.label, lang)}{' '}
+                          <span className="text-slate-400 font-mono text-[10px]">({item.code})</span>
+                        </span>
+                        <span className={`font-bold ${isTop ? 'text-blue-600' : 'text-slate-500'}`}>
+                          {item.probability}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full bg-gradient-to-r ${
+                            isTop ? getRiskMeta(item.risk, lang).fill : 'from-slate-400 to-slate-500'
+                          }`}
+                          style={{ width: `${item.probability}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Recommended Clinical Directives */}
+            <div className={`border-2 rounded-2xl p-4 space-y-3 ${riskMeta.containerClass}`}>
+              <div className="flex items-center gap-2.5 border-b border-slate-100 pb-2.5">
+                <img
+                  src={DOCTOR_IMG}
+                  alt="Doctor"
+                  className="w-9 h-9 rounded-xl object-cover ring-1 ring-blue-500/20"
+                />
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">{t.directivesTitle}</h4>
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">
+                    {riskMeta.label[lang]}
+                  </p>
+                </div>
+              </div>
+
+              {riskMeta.impression && (
+                <div className={`p-3 border rounded-xl text-xs font-medium ${riskMeta.impressionClass}`}>
+                  <p className="leading-relaxed">{riskMeta.impression}</p>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {riskMeta.advice.map((item, idx) => {
+                  const hasTitle = item.includes(':');
+                  const title = hasTitle ? item.split(':')[0] : `Step ${idx + 1}`;
+                  const content = hasTitle ? item.substring(item.indexOf(':') + 1).trim() : item;
+                  return (
+                    <div
+                      key={idx}
+                      className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl space-y-1"
+                    >
+                      <div className="flex items-center gap-2">
+                        {getInstructionIcon(title)}
+                        <h5 className="text-xs font-bold text-slate-900">{title}</h5>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">{content}</p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="space-y-2 pt-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={isGeneratingPdf}
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-extrabold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
+                >
+                  {isGeneratingPdf ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileText className="w-4 h-4" />
+                  )}
+                  Download Clinical Referral PDF
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenCompare?.(preview)}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold transition cursor-pointer"
+                  >
+                    <GitCompare className="w-3.5 h-3.5" />
+                    Evolution (ABCDE)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenClinicianDrawer?.()}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-[11px] font-bold transition cursor-pointer"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    {clinicianSaved ? 'Edit Review' : 'Clinician Review'}
+                  </button>
+                </div>
+              </div>
+
+              {(clinicianSaved || clinicianNotes.trim()) && (
+                <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200 space-y-1 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-blue-900 text-[11px]">
+                      Clinician Review
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white font-bold text-[10px]">
+                      {clinicianStatus}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-700">
+                    {clinicianNotes.trim() || 'No additional notes.'}
+                  </p>
+                  <p className="text-[10px] text-slate-500 font-semibold">
+                    Reviewed by: {clinicianReviewer || currentUser?.name || 'Consultant Dermatologist'}
+                  </p>
+                </div>
+              )}
+
+              <p className="text-[10px] text-slate-400 pt-2 border-t border-slate-100 leading-normal">
+                {t.disclaimer}
+              </p>
+            </div>
+
+            {/* District Dermatology Clinic Finder */}
+            <ClinicFinder
+              lang={lang}
+              riskLevel={result.prediction.risk_level}
+              initialDistrict={currentUser?.district || 'colombo'}
+            />
+          </div>
+        ) : (
+          <div className="bg-white border border-dashed border-slate-300 rounded-3xl p-8 md:p-14 text-center space-y-3 min-h-[320px] lg:min-h-[480px] flex flex-col items-center justify-center">
+            <div className="w-14 h-14 mx-auto bg-blue-50 rounded-2xl text-blue-600 flex items-center justify-center">
+              <Activity className="w-7 h-7" />
+            </div>
+            <h3 className="text-base font-bold text-slate-800">{t.awaitingTitle}</h3>
+            <p className="text-xs md:text-sm text-slate-500 leading-relaxed max-w-sm">{t.awaitingDesc}</p>
+          </div>
+        )}
+      </div>
+      </div>
+
+      {/* Interactive Anatomical Skin Map */}
+      <AnatomicalSkinMap activeSite={loc} lang={lang} />
+
+      {/* Live Camera Viewfinder Modal */}
+      {showCameraModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-5 max-w-lg w-full space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Camera className="w-4 h-4 text-blue-600" /> Clinical Viewfinder
+              </h3>
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative rounded-2xl overflow-hidden bg-black aspect-square flex items-center justify-center">
+              <video
+                id="webcam-feed-mobile"
+                autoPlay
+                playsInline
+                ref={(ref) => {
+                  if (ref && videoStream) ref.srcObject = videoStream;
+                }}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                <div className="w-44 h-44 border-2 border-dashed border-emerald-400/85 rounded-full animate-pulse" />
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 text-center">
+              Align the suspicious lesion within the circular reticle in soft daylight.
+            </p>
+
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={stopCamera}
+                className="flex-1 min-h-[44px] py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={captureFromVideo}
+                className="flex-1 min-h-[44px] py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition shadow-sm cursor-pointer"
+              >
+                Capture Photo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -167,20 +167,20 @@ export default function AnatomicalSkinMap({ activeSite, lang = 'en' }) {
   };
 
   return (
-    <div className="no-print w-full bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white rounded-2xl p-8 border border-slate-800 shadow-2xl relative overflow-hidden">
+    <div className="no-print w-full bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white rounded-3xl p-5 md:p-8 border border-slate-800 shadow-xl relative overflow-hidden">
       {/* Background glow effects */}
       <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/10 blur-[100px] rounded-full pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-96 h-96 bg-indigo-600/10 blur-[100px] rounded-full pointer-events-none" />
 
-      <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-8 relative z-10">
-        <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2 tracking-tight">
-          <Radar className="w-5 h-5 text-cyan-400" /> {t.mapTitle}
+      <div className="flex items-center justify-between border-b border-slate-800 pb-3 md:pb-4 mb-5 md:mb-8 relative z-10">
+        <h2 className="text-sm md:text-lg font-bold text-slate-100 flex items-center gap-2 tracking-tight">
+          <Radar className="w-4 h-4 md:w-5 md:h-5 text-cyan-400" /> {t.mapTitle}
         </h2>
       </div>
       
-      <div className="flex flex-col md:flex-row gap-10 items-center md:items-stretch relative z-10">
+      <div className="flex flex-col md:flex-row gap-5 md:gap-10 items-center md:items-stretch relative z-10">
         {/* Holographic Mannequin SVG */}
-        <div className="relative w-64 h-96 flex-shrink-0 flex items-center justify-center">
+        <div className="relative w-48 h-72 md:w-64 md:h-96 flex-shrink-0 flex items-center justify-center">
           <svg viewBox="0 0 100 200" className="w-full h-full drop-shadow-[0_0_15px_rgba(56,189,248,0.3)]">
             <defs>
               <linearGradient id="holoGradient" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -263,10 +263,10 @@ export default function AnatomicalSkinMap({ activeSite, lang = 'en' }) {
         </div>
 
         {/* Info Cards Panel */}
-        <div className="flex-1 space-y-6 md:pl-4 flex flex-col justify-center">
+        <div className="w-full space-y-4 flex flex-col justify-center">
           
-          <div className="space-y-3 mb-4">
-            <h3 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+          <div className="space-y-2">
+            <h3 className="text-lg font-bold text-white tracking-tight">
               {zoneData.name}
             </h3>
             <div className="flex items-center gap-3">

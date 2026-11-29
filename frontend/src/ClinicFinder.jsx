@@ -325,11 +325,260 @@ const SRI_LANKA_DERM_CLINICS = [
         mapsQuery: 'District General Hospital Gampaha Sri Lanka'
       }
     ]
+  },
+  {
+    id: 'matale',
+    district: { en: 'Matale', si: 'මාතලේ (Matale)', ta: 'மாத்தளை (Matale)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Matale',
+        department: {
+          en: 'Dermatology Clinic Unit (Outpatient)',
+          si: 'චර්ම රෝග සායන ඒකකය (බාහිර රෝගී)',
+          ta: 'தோல் மருத்துவப் பிரிவு (வெளிநோயாளர்)'
+        },
+        guidance: {
+          en: 'Visit DGH Matale morning OPD for specialist Dermatology Clinic referral or National Hospital Kandy tertiary transfer.',
+          si: 'මාතලේ මහ රෝහලේ උදෑසන OPD හරහා චර්ම රෝග සායනයට යොමු වන්න.',
+          ta: 'மாத்தளை மாவட்ட பொது வைத்தியசாலையின் காலை OPD மூலம் தோல் மருத்துவப் பிரிவு பரிந்துரையைப் பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Matale Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'nuwara_eliya',
+    district: { en: 'Nuwara Eliya', si: 'නුවරඑළිය (Nuwara Eliya)', ta: 'நுவரெலியா (Nuwara Eliya)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Nuwara Eliya',
+        department: {
+          en: 'Dermatology Outpatient Clinic',
+          si: 'බාහිර රෝගී චර්ම රෝග සායනය',
+          ta: 'வெளிநோயாளர் தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Present at DGH Nuwara Eliya OPD with your NIC and Healora Dossier for Dermatology Clinic scheduling.',
+          si: 'නුවරඑළිය මහ රෝහලේ OPD අංශයට පැමිණ චර්ම රෝග සායනයට යොමු වන්න.',
+          ta: 'நுவரெலியா மாவட்ட பொது வைத்தியசாலையின் OPD பிரிவில் பதிவு செய்து தோல் மருத்துவப் பிரிவுக்குச் செல்லவும்.'
+        },
+        mapsQuery: 'District General Hospital Nuwara Eliya Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'hambantota',
+    district: { en: 'Hambantota', si: 'හම්බන්තොට (Hambantota)', ta: 'அம்பாந்தோட்டை (Hambantota)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Hambantota',
+        department: {
+          en: 'Dermatology Clinic Unit',
+          si: 'චර්ම රෝග සායන ඒකකය',
+          ta: 'தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Register at DGH Hambantota morning OPD for consultant dermatology evaluation or Karapitiya Teaching Hospital referral.',
+          si: 'හම්බන්තොට මහ රෝහලේ OPD හරහා චර්ම රෝග සායනයට යොමු වන්න.',
+          ta: 'அம்பாந்தோட்டை மாவட்ட பொது வைத்தியசாலையின் OPD பிரிவில் தோல் மருத்துவப் பிரிவு பரிந்துரையைப் பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Hambantota Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'kilinochchi',
+    district: { en: 'Kilinochchi', si: 'කිලිනොච්චි (Kilinochchi)', ta: 'கிளிநொச்சி (Kilinochchi)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Kilinochchi',
+        department: {
+          en: 'Outpatient Dermatology Unit',
+          si: 'බාහිර රෝගී චර්ම රෝග ඒකකය',
+          ta: 'வெளிநோயாளர் தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Attend DGH Kilinochchi OPD for initial dermatology screening and Teaching Hospital Jaffna specialist referral if needed.',
+          si: 'කිලිනොච්චි මහ රෝහලේ OPD අංශය හරහා යොමු වන්න.',
+          ta: 'கிளிநொச்சி மாவட்ட பொது வைத்தியசாலையின் OPD பிரிவு மூலம் தோல் மருத்துவப் பிரிவிற்குச் செல்லவும்.'
+        },
+        mapsQuery: 'District General Hospital Kilinochchi Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'mannar',
+    district: { en: 'Mannar', si: 'මන්නාරම (Mannar)', ta: 'மன்னார் (Mannar)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Mannar',
+        department: {
+          en: 'Dermatology Clinic Unit',
+          si: 'චර්ම රෝග සායන ඒකකය',
+          ta: 'தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Check in at DGH Mannar OPD desk for visiting Consultant Dermatologist clinic dates.',
+          si: 'මන්නාරම මහ රෝහලේ OPD අංශයෙන් සායන දිනයන් ලබාගන්න.',
+          ta: 'மன்னார் மாவட்ட பொது வைத்தியசாலையின் OPD பிரிவில் தோல் மருத்துவப் பிரிவு பரிந்துரை பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Mannar Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'vavuniya',
+    district: { en: 'Vavuniya', si: 'වවුනියාව (Vavuniya)', ta: 'வவுனியா (Vavuniya)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Vavuniya',
+        department: {
+          en: 'Dermatology Clinic Unit',
+          si: 'චර්ම රෝග සායන ඒකකය',
+          ta: 'தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Register at DGH Vavuniya morning OPD with your Healora report for Dermatology Clinic triage.',
+          si: 'වවුනියාව මහ රෝහලේ OPD අංශය හරහා චර්ම රෝග සායනයට යොමු වන්න.',
+          ta: 'வவுனியா மாவட்ட பொது வைத்தியசாலையின் OPD பிரிவில் பதிவு செய்யவும்.'
+        },
+        mapsQuery: 'District General Hospital Vavuniya Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'mullaitivu',
+    district: { en: 'Mullaitivu', si: 'මුලතිව් (Mullaitivu)', ta: 'முல்லைத்தீவு (Mullaitivu)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Mullaitivu',
+        department: {
+          en: 'Outpatient Skin & Dermatology Referral Unit',
+          si: 'බාහිර රෝගී චර්ම රෝග යොමු ඒකකය',
+          ta: 'வெளிநோயாளர் தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Obtain an OPD referral at DGH Mullaitivu for regional dermatology clinic review.',
+          si: 'මුලතිව් මහ රෝහලේ OPD අංශය හරහා යොමු පත්‍රයක් ලබාගන්න.',
+          ta: 'முல்லைத்தீவு மாவட்ட பொது வைத்தியசாலையின் OPD பிரிவு மூலம் பரிந்துரை பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Mullaitivu Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'ampara',
+    district: { en: 'Ampara', si: 'අම්පාර (Ampara)', ta: 'அம்பாறை (Ampara)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Ampara',
+        department: {
+          en: 'Department of Dermatology',
+          si: 'චර්ම රෝග අංශය',
+          ta: 'தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Visit DGH Ampara OPD in the morning with your NIC to receive a Dermatology Clinic referral.',
+          si: 'අම්පාර මහ රෝහලේ උදෑසන OPD අංශයෙන් චර්ම රෝග සායනයට යොමු වන්න.',
+          ta: 'அம்பாறை மாவட்ட பொது வைத்தியசாலையின் காலை OPD பிரிவில் பரிந்துரை பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Ampara Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'puttalam',
+    district: { en: 'Puttalam', si: 'පුත්තලම (Puttalam)', ta: 'புத்தளம் (Puttalam)' },
+    hospitals: [
+      {
+        name: 'Base Hospital Puttalam / DGH Chilaw',
+        department: {
+          en: 'Dermatology Outpatient Clinic',
+          si: 'බාහිර රෝගී චර්ම රෝග සායනය',
+          ta: 'வெளிநோயாளர் தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Register at DGH Chilaw or Base Hospital Puttalam OPD for specialist Dermatology Clinic referral.',
+          si: 'හලාවත මහ රෝහලේ හෝ පුත්තලම මූලික රෝහලේ OPD අංශය හරහා යොමු වන්න.',
+          ta: 'புத்தளம் அல்லது சிலாபம் வைத்தியசாலையின் OPD பிரிவில் பரிந்துரை பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Chilaw Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'polonnaruwa',
+    district: { en: 'Polonnaruwa', si: 'පොළොන්නරුව (Polonnaruwa)', ta: 'பொலன்னறுவை (Polonnaruwa)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Polonnaruwa',
+        department: {
+          en: 'Dermatology Clinic Unit',
+          si: 'චර්ම රෝග සායන ඒකකය',
+          ta: 'தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Visit DGH Polonnaruwa OPD counter (7:30 AM – 12:00 PM) for Consultant Dermatologist referral.',
+          si: 'පොළොන්නරුව මහ රෝහලේ OPD අංශයෙන් විශේෂඥ චර්ම රෝග සායනයට යොමු වන්න.',
+          ta: 'பொலன்னறுவை மாவட்ட பொது வைத்தியசாலையின் OPD பிரிவில் பரிந்துரை பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Polonnaruwa Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'moneragala',
+    district: { en: 'Moneragala', si: 'මොණරාගල (Moneragala)', ta: 'மொணராகலை (Moneragala)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Moneragala',
+        department: {
+          en: 'Dermatology Clinic Unit',
+          si: 'චර්ම රෝග සායන ඒකකය',
+          ta: 'தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Present at DGH Moneragala morning OPD for Dermatology Unit evaluation.',
+          si: 'මොණරාගල මහ රෝහලේ උදෑසන OPD අංශයට පැමිණ යොමු වන්න.',
+          ta: 'மொணராகலை மாவட்ட பொது வைத்தியசாலையின் காலை OPD பிரிவிற்குச் செல்லவும்.'
+        },
+        mapsQuery: 'District General Hospital Moneragala Sri Lanka'
+      }
+    ]
+  },
+  {
+    id: 'kegalle',
+    district: { en: 'Kegalle', si: 'කෑගල්ල (Kegalle)', ta: 'கேகாலை (Kegalle)' },
+    hospitals: [
+      {
+        name: 'District General Hospital Kegalle',
+        department: {
+          en: 'Dermatology & Skin Clinic Unit',
+          si: 'චර්ම රෝග සායන ඒකකය',
+          ta: 'தோல் மருத்துவப் பிரிவு'
+        },
+        guidance: {
+          en: 'Obtain a morning OPD referral ticket at DGH Kegalle to consult the Dermatology Unit.',
+          si: 'කෑගල්ල මහ රෝහලේ උදෑසන OPD අංශයෙන් චර්ම රෝග සායනයට යොමු ටිකට්පත ලබාගන්න.',
+          ta: 'கேகாலை மாவட்ட பொது வைத்தியசாலையின் காலை OPD பிரிவில் பரிந்துரை சீட்டைப் பெறவும்.'
+        },
+        mapsQuery: 'District General Hospital Kegalle Sri Lanka'
+      }
+    ]
   }
 ];
 
-export default function ClinicFinder({ lang = 'en', riskLevel = '' }) {
-  const [selectedDistrictId, setSelectedDistrictId] = useState('colombo');
+export default function ClinicFinder({ lang = 'en', riskLevel = '', initialDistrict = 'colombo' }) {
+  const normalizedInitial = SRI_LANKA_DERM_CLINICS.some((e) => e.id === initialDistrict)
+    ? initialDistrict
+    : 'colombo';
+  const [overrideDistrictId, setOverrideDistrictId] = useState(null);
+  const selectedDistrictId =
+    overrideDistrictId && SRI_LANKA_DERM_CLINICS.some((e) => e.id === overrideDistrictId)
+      ? overrideDistrictId
+      : normalizedInitial;
+  const setSelectedDistrictId = setOverrideDistrictId;
+
   const ui = CLINIC_UI[lang] || CLINIC_UI.en;
 
   const selectedEntry =
@@ -399,7 +648,7 @@ export default function ClinicFinder({ lang = 'en', riskLevel = '' }) {
         </select>
       </div>
 
-      <div className="grid grid-cols-1 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {selectedEntry.hospitals.map((hospital, idx) => {
           const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
             hospital.mapsQuery

@@ -661,10 +661,13 @@ export default function ScanTab({
             </div>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-2.5">
             <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5 text-slate-400" /> {t.anatLoc}
             </label>
+
+            <AnatomicalSkinMap activeSite={loc} onSelectSite={setLoc} lang={lang} />
+
             <select
               value={loc}
               onChange={(e) => setLoc(e.target.value)}
@@ -1131,9 +1134,6 @@ export default function ScanTab({
         )}
       </div>
       </div>
-
-      {/* Interactive Anatomical Skin Map */}
-      <AnatomicalSkinMap activeSite={loc} lang={lang} />
 
       {/* Live Camera Viewfinder Modal */}
       {showCameraModal && (

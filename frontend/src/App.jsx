@@ -14,10 +14,15 @@ import {
   Play,
   LogOut,
 } from 'lucide-react';
-import { LOGO_URL, modalT } from './data/clinicalData';
-import SplashScreen from './components/SplashScreen';
+import {
+  LOGO_URL,
+  DEMO_VIDEO_EMBED_URL,
+  modalT,
+  getLocalizedRole,
+} from './data/clinicalData';
 import OnboardingScreen from './components/OnboardingScreen';
-import AuthScreen from './components/AuthScreen';
+import LoginPage from './components/LoginPage';
+import RegisterPage from './components/RegisterPage';
 import HomeTab from './components/HomeTab';
 import ScanTab from './components/ScanTab';
 import HistoryTab from './components/HistoryTab';
@@ -31,16 +36,30 @@ const HISTORY_KEY = 'healora_patient_history';
 const LANG_KEY = 'healora_lang';
 const ZERO_RETENTION_KEY = 'healora_zero_retention';
 
+const APP_PAGES = ['home', 'scan', 'history', 'clinics', 'profile'];
+const PUBLIC_PAGES = ['login', 'register'];
+const ALL_PAGES = [...PUBLIC_PAGES, ...APP_PAGES, 'onboarding'];
+
+function getHashRoute() {
+  if (typeof window === 'undefined') return null;
+  const cleaned = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+  return ALL_PAGES.includes(cleaned) ? cleaned : null;
+}
+
 const TAB_LABELS = {
   en: { home: 'Home', scan: 'Scan', history: 'History', clinics: 'Clinics', profile: 'Profile' },
-  si: { home: 'මුල් පිටුව', scan: 'ස්කෑන්', history: 'ඉතිහාසය', clinics: 'සායන', profile: 'පැතිකඩ' },
-  ta: { home: 'முகப்பு', scan: 'ஸ்கேன்', history: 'வரலாறு', clinics: 'மருத்துவமனை', profile: 'சுயவிவரம்' },
+  si: { home: 'මුල් පිටුව', scan: 'පරීක්ෂාව', history: 'වාර්තා', clinics: 'රෝහල්', profile: 'ගිණුම' },
+  ta: { home: 'முகப்பு', scan: 'பரிசோதனை', history: 'வரலாறு', clinics: 'மருத்துவமனைகள்', profile: 'சுயவிவரம்' },
+};
+
+const HEADER_SUBTITLE = {
+  en: 'Clinical AI Dermatology',
+  si: 'සායනික AI චර්ම රෝග සේවාව',
+  ta: 'மருத்துவ AI தோல் பராமரிப்பு',
 };
 
 export default function App() {
   const [lang, setLang] = useState(() => localStorage.getItem(LANG_KEY) || 'en');
-  const [screen, setScreen] = useState('splash'); // 'splash' | 'onboarding' | 'auth' | 'app'
-  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'scan' | 'history' | 'clinics' | 'profile'
 
   const [currentUser, setCurrentUser] = useState(() => {
     try {
@@ -49,6 +68,17 @@ export default function App() {
     } catch {
       return null;
     }
+  });
+
+  const [route, setRoute] = useState(() => {
+    const initialHash = getHashRoute();
+    const hasSession = Boolean(localStorage.getItem(SESSION_KEY));
+    if (hasSession) {
+      return initialHash && (APP_PAGES.includes(initialHash) || initialHash === 'onboarding')
+        ? initialHash
+        : 'home';
+    }
+    return initialHash === 'register' ? 'register' : 'login';
   });
 
   const [historyList, setHistoryList] = useState(() => {
@@ -96,26 +126,47 @@ export default function App() {
     localStorage.setItem(ZERO_RETENTION_KEY, String(zeroRetention));
   }, [zeroRetention]);
 
-  const handleSplashComplete = () => {
-    if (currentUser) {
-      setScreen('app');
-    } else if (localStorage.getItem(ONBOARDING_KEY) === 'true') {
-      setScreen('auth');
-    } else {
-      setScreen('onboarding');
+  // Sync URL hash on initial load & browser Back/Forward navigation
+  useEffect(() => {
+    const expectedHash = `#/${route}`;
+    if (window.location.hash !== expectedHash) {
+      window.history.replaceState(null, '', expectedHash);
     }
+  }, [route]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = getHashRoute();
+      if (!currentUser) {
+        setRoute(next === 'register' ? 'register' : 'login');
+      } else if (next && (APP_PAGES.includes(next) || next === 'onboarding')) {
+        setRoute(next);
+      } else {
+        setRoute('home');
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [currentUser]);
+
+  const navigateTo = (nextRoute) => {
+    setRoute(nextRoute);
+    const targetHash = `#/${nextRoute}`;
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOnboardingComplete = () => {
     localStorage.setItem(ONBOARDING_KEY, 'true');
-    setScreen(currentUser ? 'app' : 'auth');
+    navigateTo(currentUser ? 'home' : 'login');
   };
 
   const handleAuthenticated = (user) => {
     setCurrentUser(user);
     localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-    setActiveTab('home');
-    setScreen('app');
+    navigateTo('home');
   };
 
   const handleLogout = () => {
@@ -124,7 +175,7 @@ export default function App() {
     setResult(null);
     setPreview(null);
     setIsChatOpen(false);
-    setScreen('auth');
+    navigateTo('login');
   };
 
   const handleUpdateDistrict = (districtId) => {
@@ -157,8 +208,8 @@ export default function App() {
   };
 
   const handleClearHistory = () => {
-    const isPhm = /Healthcare Worker|PHM|Dermatologist/i.test(currentUser?.role || '');
-    if (isPhm) {
+    const isStaff = /Doctor|Nurse|Healthcare Worker|PHM|Dermatologist/i.test(currentUser?.role || '');
+    if (isStaff) {
       setHistoryList([]);
       localStorage.removeItem(HISTORY_KEY);
       return;
@@ -170,7 +221,9 @@ export default function App() {
     });
   };
 
-  const isHealthcareWorker = /Healthcare Worker|PHM|Dermatologist/i.test(currentUser?.role || '');
+  const isHealthcareWorker = /Doctor|Nurse|Healthcare Worker|PHM|Dermatologist/i.test(
+    currentUser?.role || ''
+  );
   const visibleHistory = !currentUser
     ? []
     : isHealthcareWorker
@@ -321,11 +374,11 @@ export default function App() {
     { id: 'profile', label: tabLabels.profile, icon: User },
   ];
 
-  return (
-    <div className="w-full min-h-screen bg-slate-50 relative flex flex-col overflow-x-hidden">
-        {screen === 'splash' && <SplashScreen onComplete={handleSplashComplete} />}
+  const isAuthenticatedApp = Boolean(currentUser) && APP_PAGES.includes(route);
 
-        {screen === 'onboarding' && (
+  return (
+    <div className="w-full min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-teal-50/30 relative flex flex-col overflow-x-hidden">
+        {route === 'onboarding' && (
           <OnboardingScreen
             lang={lang}
             onChangeLang={setLang}
@@ -333,21 +386,32 @@ export default function App() {
           />
         )}
 
-        {screen === 'auth' && (
-          <AuthScreen
+        {(!currentUser || route === 'login') && route !== 'register' && route !== 'onboarding' && (
+          <LoginPage
             lang={lang}
             onChangeLang={setLang}
             onAuthenticated={handleAuthenticated}
+            onGoToRegister={() => navigateTo('register')}
+            onOpenVideo={() => setShowVideoModal(true)}
           />
         )}
 
-        {screen === 'app' && (
+        {!currentUser && route === 'register' && (
+          <RegisterPage
+            lang={lang}
+            onChangeLang={setLang}
+            onAuthenticated={handleAuthenticated}
+            onBackToLogin={() => navigateTo('login')}
+          />
+        )}
+
+        {isAuthenticatedApp && (
           <>
             {/* Adaptive Sticky Header: Mobile Compact Top Bar + Desktop Full Navigation Bar */}
             <header className="no-print sticky top-0 z-30 bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 text-white shadow-md border-b border-blue-700/40">
               {/* Mobile Top Bar (< 768px) */}
-              <div className="flex md:hidden items-center justify-between gap-2 px-4 py-3">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex md:hidden items-center justify-between gap-2 px-3.5 py-2.5">
+                <div className="flex items-center gap-2 min-w-0">
                   <div className="relative flex-shrink-0">
                     <img
                       src={LOGO_URL}
@@ -357,34 +421,33 @@ export default function App() {
                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-blue-900" />
                   </div>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-base font-black tracking-tight">Healora</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/15 border border-white/25 font-bold text-cyan-200">
+                    <div className="flex items-center gap-1">
+                      <span className="text-sm font-black tracking-tight">Healora</span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/15 border border-white/25 font-bold text-cyan-200">
                         PRO
                       </span>
                     </div>
-                    <p className="text-[10px] text-blue-200 font-medium truncate">
-                      Clinical AI Dermatology
+                    <p className="text-[9.5px] text-blue-200 font-medium truncate max-w-[125px]">
+                      {HEADER_SUBTITLE[lang] || HEADER_SUBTITLE.en}
                     </p>
                   </div>
                 </div>
 
-                {/* Mobile Trilingual Switcher */}
-                <div className="flex items-center gap-0.5 bg-white/10 border border-white/20 rounded-xl p-0.5">
-                  <Globe className="w-3.5 h-3.5 text-blue-200 mx-1.5" />
+                {/* Prominent Mobile Trilingual Switcher */}
+                <div className="flex items-center gap-1 bg-white/10 border border-white/20 rounded-xl p-1 flex-shrink-0">
                   {[
                     { code: 'en', label: 'EN' },
-                    { code: 'si', label: 'සිං' },
-                    { code: 'ta', label: 'தமி' },
+                    { code: 'si', label: 'සිංහල' },
+                    { code: 'ta', label: 'தமிழ்' },
                   ].map((item) => (
                     <button
                       key={item.code}
                       type="button"
                       onClick={() => setLang(item.code)}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                         lang === item.code
-                          ? 'bg-white text-blue-900 shadow-xs'
-                          : 'text-blue-100 hover:bg-white/10'
+                          ? 'bg-white text-blue-900 shadow-sm font-bold'
+                          : 'text-blue-100 hover:bg-white/15'
                       }`}
                     >
                       {item.label}
@@ -398,8 +461,8 @@ export default function App() {
                 {/* Left: Logo */}
                 <button
                   type="button"
-                  onClick={() => setActiveTab('home')}
-                  className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                  onClick={() => navigateTo('home')}
+                  className="flex items-center gap-3 min-w-0 text-left cursor-pointer group flex-shrink-0"
                 >
                   <div className="relative flex-shrink-0">
                     <img
@@ -416,8 +479,8 @@ export default function App() {
                         PRO
                       </span>
                     </div>
-                    <p className="text-[10px] text-blue-200 font-medium uppercase tracking-wider truncate">
-                      Clinical AI Dermatology
+                    <p className="text-[10px] text-blue-200 font-medium tracking-wide truncate">
+                      {HEADER_SUBTITLE[lang] || HEADER_SUBTITLE.en}
                     </p>
                   </div>
                 </button>
@@ -429,42 +492,42 @@ export default function App() {
                 >
                   {navTabs.map((tab) => {
                     const TabIcon = tab.icon;
-                    const isActive = activeTab === tab.id;
+                    const isActive = route === tab.id;
                     return (
                       <button
                         key={tab.id}
                         type="button"
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`flex items-center gap-2 px-3.5 lg:px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        onClick={() => navigateTo(tab.id)}
+                        className={`flex items-center gap-1.5 px-3 lg:px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                           isActive
                             ? 'bg-white text-blue-900 shadow-sm'
                             : 'text-blue-100 hover:text-white hover:bg-white/10'
                         }`}
                       >
-                        <TabIcon className={`w-4 h-4 ${isActive ? 'text-blue-600' : ''}`} />
+                        <TabIcon className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-blue-600' : ''}`} />
                         <span>{tab.label}</span>
                       </button>
                     );
                   })}
                 </nav>
 
-                {/* Right: EN/SI/TA Switcher + User/Logout Pill */}
+                {/* Right: Prominent English / සිංහල / தமிழ் Switcher + User/Logout Pill */}
                 <div className="flex items-center gap-3 flex-shrink-0">
-                  <div className="flex items-center gap-0.5 bg-white/10 border border-white/20 rounded-xl p-1">
-                    <Globe className="w-3.5 h-3.5 text-blue-200 mx-1.5" />
+                  <div className="flex items-center gap-1 bg-white/10 border border-white/20 rounded-xl p-1">
+                    <Globe className="w-4 h-4 text-blue-200 ml-1.5 hidden xl:block" />
                     {[
-                      { code: 'en', label: 'EN' },
-                      { code: 'si', label: 'SI' },
-                      { code: 'ta', label: 'TA' },
+                      { code: 'en', label: 'English' },
+                      { code: 'si', label: 'සිංහල' },
+                      { code: 'ta', label: 'தமிழ்' },
                     ].map((item) => (
                       <button
                         key={item.code}
                         type="button"
                         onClick={() => setLang(item.code)}
-                        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                        className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
                           lang === item.code
-                            ? 'bg-white text-blue-900 shadow-xs'
-                            : 'text-blue-100 hover:bg-white/10'
+                            ? 'bg-white text-blue-900 shadow-md font-bold'
+                            : 'text-blue-100 hover:text-white hover:bg-white/15'
                         }`}
                       >
                         {item.label}
@@ -475,21 +538,21 @@ export default function App() {
                   <div className="flex items-center gap-2 bg-white/10 border border-white/20 rounded-2xl pl-3 pr-1.5 py-1">
                     <button
                       type="button"
-                      onClick={() => setActiveTab('profile')}
+                      onClick={() => navigateTo('profile')}
                       className="flex flex-col text-left cursor-pointer hover:opacity-90"
                     >
                       <span className="text-xs font-bold text-white leading-tight max-w-[130px] truncate">
                         {currentUser?.name || 'User'}
                       </span>
                       <span className="text-[10px] text-cyan-200 font-semibold leading-tight max-w-[130px] truncate">
-                        {currentUser?.role || 'Patient'}
+                        {getLocalizedRole(currentUser?.role, lang)}
                       </span>
                     </button>
                     <button
                       type="button"
                       onClick={handleLogout}
-                      title="Log Out"
-                      aria-label="Log Out"
+                      title={lang === 'si' ? 'ඉවත් වන්න' : lang === 'ta' ? 'வெளியேறு' : 'Log Out'}
+                      aria-label={lang === 'si' ? 'ඉවත් වන්න' : lang === 'ta' ? 'வெளியேறு' : 'Log Out'}
                       className="p-2 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-100 hover:text-white border border-rose-400/30 transition cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
@@ -501,18 +564,17 @@ export default function App() {
 
             {/* Main Content Area: full-bleed mobile w/ pb-20, max-w-7xl desktop executive layout */}
             <main className="flex-1 w-full pb-20 md:pb-12 md:max-w-7xl md:mx-auto md:px-6 md:py-6">
-              {activeTab === 'home' && (
+              {route === 'home' && (
                 <HomeTab
                   lang={lang}
                   currentUser={currentUser}
                   userScans={visibleHistory}
-                  onNavigateTab={setActiveTab}
+                  onNavigateTab={navigateTo}
                   onOpenChat={() => setIsChatOpen(true)}
-                  onOpenVideo={() => setShowVideoModal(true)}
                 />
               )}
 
-              {activeTab === 'scan' && (
+              {route === 'scan' && (
                 <ScanTab
                   lang={lang}
                   currentUser={currentUser}
@@ -530,17 +592,17 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'history' && (
+              {route === 'history' && (
                 <HistoryTab
                   lang={lang}
                   currentUser={currentUser}
                   scans={visibleHistory}
                   onClearHistory={handleClearHistory}
-                  onStartScan={() => setActiveTab('scan')}
+                  onStartScan={() => navigateTo('scan')}
                 />
               )}
 
-              {activeTab === 'clinics' && (
+              {route === 'clinics' && (
                 <ClinicsTab
                   lang={lang}
                   userDistrict={currentUser?.district || 'colombo'}
@@ -548,7 +610,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'profile' && (
+              {route === 'profile' && (
                 <ProfileTab
                   lang={lang}
                   onChangeLang={setLang}
@@ -557,7 +619,7 @@ export default function App() {
                   zeroRetention={zeroRetention}
                   onToggleZeroRetention={setZeroRetention}
                   onOpenVideo={() => setShowVideoModal(true)}
-                  onReplayOnboarding={() => setScreen('onboarding')}
+                  onReplayOnboarding={() => navigateTo('onboarding')}
                   onLogout={handleLogout}
                 />
               )}
@@ -580,12 +642,12 @@ export default function App() {
               <div className="grid grid-cols-5 gap-1">
                 {navTabs.map((tab) => {
                   const TabIcon = tab.icon;
-                  const isActive = activeTab === tab.id;
+                  const isActive = route === tab.id;
                   return (
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={() => navigateTo(tab.id)}
                       className={`min-h-[52px] rounded-2xl flex flex-col items-center justify-center gap-0.5 px-1 transition cursor-pointer ${
                         isActive
                           ? 'text-blue-700 bg-blue-50/90'
@@ -598,7 +660,7 @@ export default function App() {
                         }`}
                       />
                       <span
-                        className={`text-[10px] leading-tight truncate max-w-full ${
+                        className={`text-[9.5px] sm:text-[10px] leading-tight truncate max-w-full ${
                           isActive ? 'font-extrabold text-blue-700' : 'font-semibold'
                         }`}
                       >
@@ -632,7 +694,7 @@ export default function App() {
               <div className="relative w-full pb-[56.25%] bg-black">
                 <iframe
                   className="absolute top-0 left-0 w-full h-full"
-                  src="https://www.youtube.com/embed/pN-PZn656C4?autoplay=1&rel=0"
+                  src={DEMO_VIDEO_EMBED_URL}
                   title="Healora PRO Demo Video"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                   allowFullScreen

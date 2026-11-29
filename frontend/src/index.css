@@ -1,13 +1,26 @@
 @import "tailwindcss";
 
+@layer base {
+  html,
+  body {
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Sinhala', 'Noto Sans Tamil', system-ui, -apple-system, sans-serif;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @media print {
-  /* පින්තූර සහ ග්‍රැෆික්ස් මුද්‍රණය වන විට පැහැදිලිව පෙන්වීම */
   img {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
-  
-  /* Report එක පිටු මඟහැරී යාම වැළැක්වීම */
+
   #printable-medical-report {
     page-break-inside: avoid;
   }

@@ -42,6 +42,90 @@ import { generateClinicalReferralPdf } from '../utils/pdfGenerator';
 import ClinicFinder from '../ClinicFinder';
 import AnatomicalSkinMap from '../AnatomicalSkinMap';
 
+const SCAN_UI = {
+  en: {
+    privacyLead: 'Zero-Retention Privacy:',
+    privacyBody: 'Processed in volatile RAM only; never stored permanently on external servers.',
+    forceScan: 'Bypass / Force Clinical Scan',
+    validationAlert: 'Clinical Validation Alert',
+    blurWarn: 'Image Quality Guardrail: Blurry Photo Detected',
+    glareWarn: 'Image Quality Guardrail: Excessive Flash / Glare',
+    triageHeader: 'CLINICAL TRIAGE SUMMARY',
+    pdfShort: 'PDF',
+    safetyTitle: 'Clinical Safety Notice — Specialist Dermoscopy Recommended',
+    safetyBody: (conf) => `Model confidence (${conf}%) is below the 65% clinical safety threshold. Please schedule an in-person dermoscopy evaluation.`,
+    gradcamTitle: 'Grad-CAM Attention Map',
+    viewHeatmap: 'Heatmap',
+    viewOriginal: 'Original',
+    viewBoth: 'Both',
+    origCaption: 'Original Dermoscopy',
+    heatmapCaption: 'Grad-CAM Heatmap',
+    gradcamNote: '*Warm hues (red/yellow) highlight structural pigment regions driving DenseNet-121 triage classification.',
+    downloadPdfBtn: 'Download Clinical Referral PDF',
+    evolutionBtn: 'Evolution (ABCDE)',
+    clinicianReviewBtn: 'Clinician Review',
+    editReviewBtn: 'Edit Review',
+    viewfinderTitle: 'Clinical Viewfinder',
+    viewfinderHint: 'Align the suspicious lesion within the circular reticle in soft daylight.',
+    cancelBtn: 'Cancel',
+    captureBtn: 'Capture Photo',
+  },
+  si: {
+    privacyLead: 'දත්ත සුරැකීමකින් තොර පෞද්ගලිකත්වය:',
+    privacyBody: 'තාවකාලික RAM මතකයේ පමණක් විශ්ලේෂණය වේ; බාහිර සේවාදායකවල ස්ථිරව ගබඩා නොවේ.',
+    forceScan: 'පරීක්ෂාව බලහත්කාරයෙන් සිදුකරන්න',
+    validationAlert: 'සායනික වලංගුකරණ අනතුරු ඇඟවීම',
+    blurWarn: 'ඡායාරූප ගුණාත්මක අවවාදය: ඡායාරූපය බොඳ වී ඇත',
+    glareWarn: 'ඡායාරූප ගුණාත්මක අවවාදය: අධික ආලෝකය / Flash දිලිසීම',
+    triageHeader: 'සායනික තක්සේරු සාරාංශය',
+    pdfShort: 'PDF',
+    safetyTitle: 'සායනික ආරක්ෂණ දැනුම්දීම — විශේෂඥ පරීක්ෂාව නිර්දේශිතයි',
+    safetyBody: (conf) => `AI විශ්වාසනීයත්වය (${conf}%) 65% ආරක්ෂිත සීමාවට වඩා අඩුය. කරුණාකර සජීවී චර්ම රෝග වෛද්‍ය පරීක්ෂාවක් සිදුකර ගන්න.`,
+    gradcamTitle: 'Grad-CAM අවධානම් සිතියම',
+    viewHeatmap: 'සිතියම',
+    viewOriginal: 'මුල් රූපය',
+    viewBoth: 'දෙකම',
+    origCaption: 'මුල් සමේ ඡායාරූපය',
+    heatmapCaption: 'Grad-CAM සිතියම',
+    gradcamNote: '*රතු සහ කහ පැහැයෙන් පෙන්වන්නේ DenseNet-121 වර්ගීකරණය සඳහා වැඩිම අවධානයක් යොමු කළ කොටස්ය.',
+    downloadPdfBtn: 'සායනික යොමු PDF ලබාගන්න',
+    evolutionBtn: 'කාලීන වෙනස (ABCDE)',
+    clinicianReviewBtn: 'වෛද්‍ය සමාලෝචනය',
+    editReviewBtn: 'සමාලෝචනය සංස්කරණය',
+    viewfinderTitle: 'සජීවී සායනික කැමරාව',
+    viewfinderHint: 'මෘදු ස්වභාවික ආලෝකයේදී ලපය වෘත්තාකාර සීමාව තුළ තබන්න.',
+    cancelBtn: 'අවලංගු කරන්න',
+    captureBtn: 'ඡායාරූපය ගන්න',
+  },
+  ta: {
+    privacyLead: 'பூஜ்ஜிய-சேமிப்பு தனியுரிமை:',
+    privacyBody: 'தற்காலிக RAM-இல் மட்டுமே பகுப்பாய்வு செய்யப்படும்; வெளிப்புற சேவையகங்களில் சேமிக்கப்படாது.',
+    forceScan: 'கட்டாய மருத்துவ பரிசோதனை செய்',
+    validationAlert: 'மருத்துவ சரிபார்ப்பு எச்சரிக்கை',
+    blurWarn: 'படத் தர எச்சரிக்கை: புகைப்படம் மங்கலாக உள்ளது',
+    glareWarn: 'படத் தர எச்சரிக்கை: அதிக ஒளி / ஃப்ளாஷ் பிரதிபலிப்பு',
+    triageHeader: 'மருத்துவ மதிப்பீட்டு சுருக்கம்',
+    pdfShort: 'PDF',
+    safetyTitle: 'மருத்துவ பாதுகாப்பு அறிவிப்பு — நிபுணர் பரிசோதனை பரிந்துரைக்கப்படுகிறது',
+    safetyBody: (conf) => `AI நம்பகத்தன்மை (${conf}%) 65% பாதுகாப்பு வரம்பிற்கு கீழே உள்ளது. தோல் மருத்துவ நிபுணரை நேரடியாக அணுகவும்.`,
+    gradcamTitle: 'Grad-CAM கவன வரைபடம்',
+    viewHeatmap: 'வெப்ப வரைபடம்',
+    viewOriginal: 'அசல் படம்',
+    viewBoth: 'இரண்டும்',
+    origCaption: 'அசல் தோல் புகைப்படம்',
+    heatmapCaption: 'Grad-CAM வெப்ப வரைபடம்',
+    gradcamNote: '*சிவப்பு/மஞ்சள் நிறங்கள் DenseNet-121 வகைப்படுத்தலுக்கு முக்கியமாக கவனிக்கப்பட்ட பகுதிகளைக் காட்டுகின்றன.',
+    downloadPdfBtn: 'மருத்துவ பரிந்துரை PDF பதிவிறக்கு',
+    evolutionBtn: 'பரிணாமம் (ABCDE)',
+    clinicianReviewBtn: 'மருத்துவர் மதிப்பீடு',
+    editReviewBtn: 'மதிப்பீட்டைத் திருத்து',
+    viewfinderTitle: 'நேரடி மருத்துவ கேமரா',
+    viewfinderHint: 'மென்மையான பகல் வெளிச்சத்தில் வட்டத்திற்குள் தழும்பை நேராக்கவும்.',
+    cancelBtn: 'ரத்து செய்',
+    captureBtn: 'புகைப்படம் எடு',
+  },
+};
+
 export default function ScanTab({
   lang = 'en',
   currentUser,
@@ -59,6 +143,7 @@ export default function ScanTab({
 }) {
   const t = I18N[lang] || I18N.en;
   const symptomT = SYMPTOM_I18N[lang] || SYMPTOM_I18N.en;
+  const sUi = SCAN_UI[lang] || SCAN_UI.en;
 
   const [file, setFile] = useState(null);
   const [patientId] = useState(
@@ -349,9 +434,7 @@ export default function ScanTab({
             </div>
             <div className="space-y-1 text-xs">
               <p className="font-bold text-amber-900">
-                {qualityWarning.type === 'glare'
-                  ? 'Image Quality Guardrail: Excessive Flash / Glare'
-                  : 'Image Quality Guardrail: Blurry Photo Detected'}
+                {qualityWarning.type === 'glare' ? sUi.glareWarn : sUi.blurWarn}
               </p>
               <p className="text-amber-900 font-medium">{qualityWarning.message}</p>
               {canForceScan && file && (
@@ -362,7 +445,7 @@ export default function ScanTab({
                   className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
                 >
                   <Scan className="w-3.5 h-3.5" />
-                  Bypass / Force Clinical Scan
+                  {sUi.forceScan}
                 </button>
               )}
             </div>
@@ -388,7 +471,7 @@ export default function ScanTab({
               <ShieldAlert className="w-4 h-4 text-rose-700" />
             </div>
             <div className="space-y-1 text-xs">
-              <p className="font-bold text-rose-900">Clinical Validation Alert</p>
+              <p className="font-bold text-rose-900">{sUi.validationAlert}</p>
               <p className="font-medium text-rose-800">{error}</p>
               {canForceScan && file && (
                 <button
@@ -398,7 +481,7 @@ export default function ScanTab({
                   className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-400 hover:bg-rose-100 text-rose-900 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
                 >
                   <Scan className="w-3.5 h-3.5" />
-                  Bypass / Force Clinical Scan
+                  {sUi.forceScan}
                 </button>
               )}
             </div>
@@ -543,7 +626,7 @@ export default function ScanTab({
             <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-2 text-[11px] text-emerald-950">
               <Lock className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0 mt-0.5" />
               <p className="leading-snug font-medium">
-                <span className="font-bold">Zero-Retention Privacy:</span> Processed in volatile RAM only; never stored permanently on external servers.
+                <span className="font-bold">{sUi.privacyLead}</span> {sUi.privacyBody}
               </p>
             </div>
           </div>
@@ -708,7 +791,7 @@ export default function ScanTab({
                 />
                 <div className="min-w-0">
                   <h3 className="text-sm font-black text-slate-900 truncate">
-                    CLINICAL TRIAGE SUMMARY
+                    {sUi.triageHeader}
                   </h3>
                   <p className="text-[10px] font-mono text-slate-500 truncate">
                     Ref: {scanMeta?.refId || patientId}
@@ -727,7 +810,7 @@ export default function ScanTab({
                 ) : (
                   <FileText className="w-3.5 h-3.5" />
                 )}
-                PDF
+                {sUi.pdfShort}
               </button>
             </div>
 
@@ -762,10 +845,10 @@ export default function ScanTab({
                 <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <p className="font-extrabold uppercase text-[11px]">
-                    Clinical Safety Notice — Specialist Dermoscopy Recommended
+                    {sUi.safetyTitle}
                   </p>
                   <p className="font-medium leading-relaxed">
-                    Model confidence ({result.prediction.confidence}%) is below the 65% clinical safety threshold. Please schedule an in-person dermoscopy evaluation.
+                    {sUi.safetyBody(result.prediction.confidence)}
                   </p>
                 </div>
               </div>
@@ -833,13 +916,13 @@ export default function ScanTab({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                    Grad-CAM Attention Map
+                    {sUi.gradcamTitle}
                   </span>
                   <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-0.5">
                     {[
-                      { id: 'heatmap', label: 'Heatmap' },
-                      { id: 'original', label: 'Original' },
-                      { id: 'split', label: 'Both' },
+                      { id: 'heatmap', label: sUi.viewHeatmap },
+                      { id: 'original', label: sUi.viewOriginal },
+                      { id: 'split', label: sUi.viewBoth },
                     ].map((mode) => (
                       <button
                         key={mode.id}
@@ -865,7 +948,7 @@ export default function ScanTab({
                         alt="Original Dermoscopy"
                         className="w-full h-36 md:h-60 object-contain rounded-xl bg-white border border-slate-200"
                       />
-                      <span className="text-[10px] md:text-xs font-semibold text-slate-500 block">Original Dermoscopy</span>
+                      <span className="text-[10px] md:text-xs font-semibold text-slate-500 block">{sUi.origCaption}</span>
                     </div>
                     <div className="space-y-1.5 text-center">
                       <img
@@ -873,7 +956,7 @@ export default function ScanTab({
                         alt="Grad-CAM Heatmap"
                         className="w-full h-36 md:h-60 object-contain rounded-xl bg-white border border-blue-200"
                       />
-                      <span className="text-[10px] md:text-xs font-bold text-blue-700 block">Grad-CAM Heatmap</span>
+                      <span className="text-[10px] md:text-xs font-bold text-blue-700 block">{sUi.heatmapCaption}</span>
                     </div>
                   </div>
                 ) : (
@@ -887,7 +970,7 @@ export default function ScanTab({
                 )}
 
                 <p className="text-[10px] text-slate-500 leading-relaxed italic">
-                  *Warm hues (red/yellow) highlight structural pigment regions driving DenseNet-121 triage classification.
+                  {sUi.gradcamNote}
                 </p>
               </div>
             )}
@@ -983,7 +1066,7 @@ export default function ScanTab({
                   ) : (
                     <FileText className="w-4 h-4" />
                   )}
-                  Download Clinical Referral PDF
+                  {sUi.downloadPdfBtn}
                 </button>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -993,7 +1076,7 @@ export default function ScanTab({
                     className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold transition cursor-pointer"
                   >
                     <GitCompare className="w-3.5 h-3.5" />
-                    Evolution (ABCDE)
+                    {sUi.evolutionBtn}
                   </button>
                   <button
                     type="button"
@@ -1001,7 +1084,7 @@ export default function ScanTab({
                     className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-[11px] font-bold transition cursor-pointer"
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
-                    {clinicianSaved ? 'Edit Review' : 'Clinician Review'}
+                    {clinicianSaved ? sUi.editReviewBtn : sUi.clinicianReviewBtn}
                   </button>
                 </div>
               </div>
@@ -1058,7 +1141,7 @@ export default function ScanTab({
           <div className="bg-white rounded-3xl p-5 max-w-lg w-full space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Camera className="w-4 h-4 text-blue-600" /> Clinical Viewfinder
+                <Camera className="w-4 h-4 text-blue-600" /> {sUi.viewfinderTitle}
               </h3>
               <button
                 type="button"
@@ -1085,7 +1168,7 @@ export default function ScanTab({
             </div>
 
             <p className="text-[11px] text-slate-500 text-center">
-              Align the suspicious lesion within the circular reticle in soft daylight.
+              {sUi.viewfinderHint}
             </p>
 
             <div className="flex gap-2.5">
@@ -1094,14 +1177,14 @@ export default function ScanTab({
                 onClick={stopCamera}
                 className="flex-1 min-h-[44px] py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition cursor-pointer"
               >
-                Cancel
+                {sUi.cancelBtn}
               </button>
               <button
                 type="button"
                 onClick={captureFromVideo}
                 className="flex-1 min-h-[44px] py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition shadow-sm cursor-pointer"
               >
-                Capture Photo
+                {sUi.captureBtn}
               </button>
             </div>
           </div>

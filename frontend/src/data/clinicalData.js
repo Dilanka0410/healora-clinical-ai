@@ -11,6 +11,8 @@ export const LOGO_URL = 'https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c
 export const HERO_IMG = 'https://i.pinimg.com/736x/6a/fd/8f/6afd8fe62c3a7c2a0014d894d3ced264.jpg';
 export const DERM_SAMPLE_IMG = 'https://i.pinimg.com/736x/3d/3f/15/3d3f152ae500a65d56f2c835548c21fd.jpg';
 export const DOCTOR_IMG = 'https://i.pinimg.com/236x/52/1d/e2/521de2127e545d5c24b22629544cafe6.jpg';
+export const DEMO_VIDEO_EMBED_URL = 'https://www.youtube.com/embed/pN-PZn656C4?autoplay=1&rel=0';
+export const DEMO_VIDEO_WATCH_URL = 'https://www.youtube.com/watch?v=pN-PZn656C4';
 
 export const SRI_LANKA_DISTRICTS = [
   { id: 'colombo', en: 'Colombo', si: 'කොළඹ', ta: 'கொழும்பு' },
@@ -493,6 +495,29 @@ export function getLocalizedDisease(code, defaultName, lang = 'en') {
     },
   };
   return diseaseMap[lang]?.[code] || defaultName;
+}
+
+export function getLocalizedRole(role = 'Patient', lang = 'en') {
+  const r = (role || 'Patient').toLowerCase();
+  if (r.includes('nurse') || r.includes('phm') || r.includes('healthcare worker')) {
+    return {
+      en: 'Nurse / PHM',
+      si: 'හෙද / PHM නිලධාරි',
+      ta: 'செவிலியர் / PHM',
+    }[lang] || role;
+  }
+  if (r.includes('doctor') || r.includes('dermatologist') || r.includes('clinician')) {
+    return {
+      en: 'Doctor',
+      si: 'වෛද්‍යවරයා',
+      ta: 'மருத்துவர்',
+    }[lang] || role;
+  }
+  return {
+    en: 'Patient',
+    si: 'රෝගියා',
+    ta: 'நோயாளி',
+  }[lang] || role;
 }
 
 export function createThumbnailDataUrl(src, maxDim = 180) {

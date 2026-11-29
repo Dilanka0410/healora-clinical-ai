@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { SRI_LANKA_DISTRICTS } from '../data/clinicalData';
+import { SRI_LANKA_DISTRICTS, getLocalizedRole } from '../data/clinicalData';
 
 const PROFILE_COPY = {
   en: {
@@ -23,10 +23,12 @@ const PROFILE_COPY = {
     privacyActive: 'Volatile-Memory Mode Active',
     privacyDesc: 'Skin lesion photos are analyzed in server RAM and never permanently stored on external servers. Your scan history stays locally on this device.',
     aboutTitle: 'About Healora PRO',
+    aboutSub: 'Multimodal Tele-Dermatology',
     aboutDesc: 'Multimodal tele-dermatology triage powered by DenseNet-121, Grad-CAM XAI heatmaps, 3-stage OOD image protection, and Sri Lanka Ministry of Health hospital referral mapping.',
     watchDemo: 'Watch Clinical Demo Video',
     replayOnboarding: 'Replay App Onboarding',
     logoutBtn: 'Log Out',
+    footerNote: 'Healora PRO • Clinical Decision-Support Only',
   },
   si: {
     title: 'පැතිකඩ සහ සැකසුම්',
@@ -37,10 +39,12 @@ const PROFILE_COPY = {
     privacyActive: 'ආරක්ෂිත RAM විශ්ලේෂණය සක්‍රියයි',
     privacyDesc: 'ඔබ උඩුගත කරන ඡායාරූප බාහිර සේවාදායකවල ස්ථිරව තැන්පත් නොවේ. ඔබගේ ස්කෑන් ඉතිහාසය මෙම උපාංගයේ පමණක් සුරැකේ.',
     aboutTitle: 'Healora PRO පිළිබඳව',
+    aboutSub: 'බහුවිධ චර්ම රෝග AI පද්ධතිය',
     aboutDesc: 'DenseNet-121, Grad-CAM XAI සිතියම්, අදියර 3ක OOD ආරක්ෂාව සහ ශ්‍රී ලංකා රජයේ චර්ම රෝග සායන ජාලය සමඟ ක්‍රියාත්මක සායනික AI පද්ධතියකි.',
     watchDemo: 'වීඩියෝ මගපෙන්වීම බලන්න',
     replayOnboarding: 'හැඳින්වීම නැවත බලන්න',
-    logoutBtn: 'ඉවත් වන්න (Log Out)',
+    logoutBtn: 'ඉවත් වන්න',
+    footerNote: 'Healora PRO • සායනික තීරණ සහාය සඳහා පමණි',
   },
   ta: {
     title: 'சுயவிவரம் & அமைப்புகள்',
@@ -51,10 +55,12 @@ const PROFILE_COPY = {
     privacyActive: 'பாதுகாப்பான RAM பகுப்பாய்வு இயங்குகிறது',
     privacyDesc: 'பதிவேற்றப்படும் தோல் புகைப்படங்கள் வெளிப்புற சேவையகங்களில் நிரந்தரமாக சேமிக்கப்படாது. உங்கள் வரலாறு இந்த சாதனத்தில் மட்டுமே இருக்கும்.',
     aboutTitle: 'Healora PRO பற்றி',
+    aboutSub: 'பலதரவு தொலை-தோல் மருத்துவம்',
     aboutDesc: 'DenseNet-121, Grad-CAM XAI, 3-நிலை OOD பாதுகாப்பு மற்றும் இலங்கை அரசு தோல் மருத்துவமனை வலையமைப்புடன் கூடிய மருத்துவ AI தளம்.',
     watchDemo: 'டெமோ வீடியோவைப் பார்க்கவும்',
     replayOnboarding: 'அறிமுகத்தை மீண்டும் பார்க்கவும்',
-    logoutBtn: 'வெளியேறு (Log Out)',
+    logoutBtn: 'வெளியேறு',
+    footerNote: 'Healora PRO • மருத்துவ முடிவெடுக்கும் உதவிக்கு மட்டுமே',
   },
 };
 
@@ -86,7 +92,7 @@ export default function ProfileTab({
             <p className="text-xs text-blue-200 truncate">{currentUser?.email || 'demo@healora.lk'}</p>
             <div className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/40 text-emerald-100 text-[10px] font-bold">
               <ShieldCheck className="w-3 h-3" />
-              {currentUser?.role || 'Patient'}
+              {getLocalizedRole(currentUser?.role, lang)}
             </div>
           </div>
         </div>
@@ -189,7 +195,7 @@ export default function ProfileTab({
                 v2.0
               </span>
             </h4>
-            <p className="text-[10px] text-slate-400 font-semibold">Multimodal Tele-Dermatology</p>
+            <p className="text-[10px] text-slate-400 font-semibold">{c.aboutSub}</p>
           </div>
         </div>
         <p className="text-[11px] text-slate-600 leading-relaxed">{c.aboutDesc}</p>
@@ -226,7 +232,7 @@ export default function ProfileTab({
 
       <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-400 pb-2">
         <Sparkles className="w-3 h-3 text-blue-500" />
-        <span>Healora PRO • Clinical Decision-Support Only</span>
+        <span>{c.footerNote}</span>
       </div>
     </div>
   );

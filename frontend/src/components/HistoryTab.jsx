@@ -27,8 +27,16 @@ const HISTORY_COPY = {
     generatingPdf: 'Generating PDF...',
     detailsTitle: 'Triage Assessment Details',
     siteLabel: 'Anatomical Site',
+    ageLabel: 'Age',
+    sexLabel: 'Sex',
+    yearsSuffix: 'yrs',
     confidenceLabel: 'AI Confidence',
     symptomsLabel: 'ABCDE Symptoms',
+    redFlagsTitle: 'Clinical Red Flags',
+    diffProbsTitle: 'Differential Probabilities',
+    impressionTitle: 'Clinical Impression',
+    yes: 'Yes',
+    no: 'No',
   },
   si: {
     title: 'ස්කෑන් පරීක්ෂණ ඉතිහාසය',
@@ -42,8 +50,16 @@ const HISTORY_COPY = {
     generatingPdf: 'PDF සකසමින් පවතී...',
     detailsTitle: 'පරීක්ෂණ වාර්තා විස්තර',
     siteLabel: 'ශරීර ප්‍රදේශය',
+    ageLabel: 'වයස',
+    sexLabel: 'ස්ත්‍රී/පුරුෂ',
+    yearsSuffix: 'වසර',
     confidenceLabel: 'AI විශ්වාසනීයත්වය',
     symptomsLabel: 'ABCDE රෝග ලක්ෂණ',
+    redFlagsTitle: 'සායනික අවදානම් සලකුණු',
+    diffProbsTitle: 'අනෙකුත් රෝග සම්භාවිතා',
+    impressionTitle: 'සායනික නිගමනය',
+    yes: 'ඔව්',
+    no: 'නැත',
   },
   ta: {
     title: 'பரிசோதனை வரலாறு',
@@ -57,8 +73,16 @@ const HISTORY_COPY = {
     generatingPdf: 'PDF உருவாக்கப்படுகிறது...',
     detailsTitle: 'பரிசோதனை மதிப்பீட்டு விவரங்கள்',
     siteLabel: 'உடற்பகுதி',
+    ageLabel: 'வயது',
+    sexLabel: 'பாலினம்',
+    yearsSuffix: 'வயது',
     confidenceLabel: 'AI நம்பகத்தன்மை',
     symptomsLabel: 'ABCDE அறிகுறிகள்',
+    redFlagsTitle: 'மருத்துவ அபாய அறிகுறிகள்',
+    diffProbsTitle: 'பிற நோய் நிகழ்தகவுகள்',
+    impressionTitle: 'மருத்துவ முடிவு',
+    yes: 'ஆம்',
+    no: 'இல்லை',
   },
 };
 
@@ -288,11 +312,11 @@ export default function HistoryTab({
 
                 <div className="grid grid-cols-3 gap-2 text-xs">
                   <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Age</span>
-                    <span className="font-bold text-slate-800">{selectedEntry.age ?? 45} yrs</span>
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">{c.ageLabel}</span>
+                    <span className="font-bold text-slate-800">{selectedEntry.age ?? 45} {c.yearsSuffix}</span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Sex</span>
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">{c.sexLabel}</span>
                     <span className="font-bold text-slate-800 capitalize">
                       {selectedEntry.sex || 'unknown'}
                     </span>
@@ -312,13 +336,13 @@ export default function HistoryTab({
                     <p className="text-[10px] font-bold text-slate-500 uppercase">{c.symptomsLabel}</p>
                     <div className="flex flex-wrap gap-1.5">
                       <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 font-semibold">
-                        Evolving: {selectedEntry.symptoms.isEvolving ? 'Yes' : 'No'}
+                        Evolving: {selectedEntry.symptoms.isEvolving ? c.yes : c.no}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 font-semibold">
-                        Bleeding: {selectedEntry.symptoms.isBleeding ? 'Yes' : 'No'}
+                        Bleeding: {selectedEntry.symptoms.isBleeding ? c.yes : c.no}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 font-semibold">
-                        Itchy/Pain: {selectedEntry.symptoms.isItchy ? 'Yes' : 'No'}
+                        Itchy/Pain: {selectedEntry.symptoms.isItchy ? c.yes : c.no}
                       </span>
                     </div>
                   </div>
@@ -329,7 +353,7 @@ export default function HistoryTab({
                     <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-1">
                       <p className="font-extrabold flex items-center gap-1.5">
                         <ShieldAlert className="w-4 h-4 text-rose-600" />
-                        Clinical Red Flags
+                        {c.redFlagsTitle}
                       </p>
                       <ul className="list-disc pl-4 space-y-1">
                         {selectedEntry.clinicalRedFlags.map((flag, i) => (
@@ -343,7 +367,7 @@ export default function HistoryTab({
                   selectedEntry.classProbabilities.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Differential Probabilities
+                        {c.diffProbsTitle}
                       </p>
                       {selectedEntry.classProbabilities.slice(0, 4).map((item) => (
                         <div key={item.code} className="space-y-1">
@@ -365,7 +389,7 @@ export default function HistoryTab({
                   )}
 
                 <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-100 text-xs text-slate-700">
-                  <p className="font-bold text-blue-900 mb-1">Clinical Impression</p>
+                  <p className="font-bold text-blue-900 mb-1">{c.impressionTitle}</p>
                   <p className="leading-relaxed">{riskMeta.impression}</p>
                 </div>
               </div>

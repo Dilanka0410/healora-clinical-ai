@@ -1,18 +1,24 @@
 {
+  "name": "Healora PRO — Clinical AI Dermatology",
   "short_name": "Healora PRO",
-  "name": "Healora PRO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#1e3a8a",
+  "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/favicon.svg",
+      "src": "/icon.svg",
       "type": "image/svg+xml",
       "sizes": "192x192 512x512",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
     }
-  ],
-  "start_url": "/",
-  "scope": "/",
-  "background_color": "#ffffff",
-  "theme_color": "#1e3a8a",
-  "display": "standalone",
-  "orientation": "portrait"
+  ]
 }

@@ -5,12 +5,13 @@ import {
   RefreshCw, Info, ArrowRight, ShieldCheck, HeartPulse,
   Activity, Stethoscope, AlertTriangle,
   Download, FileText, Scan, Layers, User, MapPin, Lock, ClipboardCheck,
-  Sun, Eye, Calendar, Droplets, Globe, Camera, History, Trash2, X, GitCompare, Play, LogOut, MessageCircle
+  Sun, Eye, Calendar, Droplets, Globe, Camera, Image as ImageIcon, History, Trash2, X, GitCompare, Play, LogOut, MessageCircle
 } from 'lucide-react';
 import ClinicalChatbot from './ClinicalChatbot';
 import AnatomicalSkinMap from './AnatomicalSkinMap';
 import ClinicalReferralNetwork from './ClinicalReferralNetwork';
 import ClinicFinder from './ClinicFinder';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const LOGO_URL = "https://i.pinimg.com/1200x/9e/b5/b9/9eb5b95bedb7dfabb8c3818645a8b36d.jpg";
 const HERO_IMG = "https://i.pinimg.com/736x/6a/fd/8f/6afd8fe62c3a7c2a0014d894d3ced264.jpg";
 const DERM_SAMPLE_IMG = "https://i.pinimg.com/736x/3d/3f/15/3d3f152ae500a65d56f2c835548c21fd.jpg";
@@ -351,6 +352,7 @@ export default function App() {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [error, setError] = useState(null);
   const [qualityWarning, setQualityWarning] = useState(null);
+  const [canForceScan, setCanForceScan] = useState(false);
 
   // Live Camera & Video Modal States
   const [showCameraModal, setShowCameraModal] = useState(false);
@@ -362,6 +364,8 @@ export default function App() {
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
   const [isAnalyzingCustomScan, setIsAnalyzingCustomScan] = useState(false);
 
 
@@ -499,6 +503,7 @@ export default function App() {
       setResult(null);
       setError(null);
       setQualityWarning(null);
+      setCanForceScan(false);
       stopCamera();
     }, 'image/jpeg', 0.95);
   };
@@ -511,19 +516,28 @@ export default function App() {
       return;
     }
 
-    const selected = e.target.files[0];
+    const selected = e.target.files?.[0];
     if (selected) {
       setFile(selected);
       setPreview(URL.createObjectURL(selected));
       setResult(null);
       setError(null);
       setQualityWarning(null);
+      setCanForceScan(false);
     }
+    e.target.value = '';
   };
 
-  const handleAnalyze = async (e) => {
-    e.preventDefault();
+  const openImageInput = (inputRef) => {
+    if (!currentUser) {
+      setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
+      setShowAuthModal(true);
+      return;
+    }
+    inputRef.current?.click();
+  };
 
+  const submitDiagnostic = async (forceScan = false) => {
     if (!currentUser) {
       setError("Authentication Required: Please sign in as a Clinician or Patient to initiate diagnostic ingestion.");
       setShowAuthModal(true);
@@ -543,6 +557,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     setQualityWarning(null);
+    setCanForceScan(false);
 
     const formData = new FormData();
     formData.append('image', file);
@@ -553,9 +568,10 @@ export default function App() {
     formData.append('is_bleeding', String(isBleeding));
     formData.append('is_itchy', String(isItchy));
     formData.append('duration', duration);
+    formData.append('force_scan', String(forceScan));
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/predict', {
+      const res = await fetch(`${API_BASE_URL}/predict`, {
         method: 'POST',
         body: formData,
       });
@@ -570,6 +586,9 @@ export default function App() {
       if (!res.ok) {
         const detail = data?.detail || data?.error || "Diagnostic engine returned an error.";
         setResult(null);
+        if (res.status === 400) {
+          setCanForceScan(true);
+        }
         if (/blurry|well-focused/i.test(detail)) {
           setQualityWarning({ type: 'blur', message: detail });
           return;
@@ -583,6 +602,7 @@ export default function App() {
       const scanTimestamp = new Date().toLocaleString();
       const uniqueRefId = `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
       setScanMeta({ refId: uniqueRefId, timestamp: scanTimestamp });
+      setCanForceScan(false);
       setResult(data);
 
       if (!data.prediction.is_inconclusive) {
@@ -615,6 +635,11 @@ export default function App() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleAnalyze = (e) => {
+    e.preventDefault();
+    submitDiagnostic(false);
   };
 
   const clearHistory = () => {
@@ -1279,7 +1304,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-600 selection:text-white antialiased">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50 text-slate-800 font-sans selection:bg-blue-600 selection:text-white antialiased">
       
       {/* ── PRINT-ONLY STYLES ── */}
       <style>{`
@@ -1307,27 +1332,27 @@ export default function App() {
 
       {/* Header */}
       <header className="no-print sticky top-0 z-40 bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 text-white shadow-md border-b border-blue-700/50">
-        <div className="max-w-7xl mx-auto px-6 py-4 min-h-[80px] flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="relative">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4 min-h-[72px] sm:min-h-[80px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="relative flex-shrink-0">
               <img 
                 src={LOGO_URL} 
                 alt="Healora Logo" 
-                className="w-12 h-12 rounded-2xl object-cover ring-2 ring-white/30 shadow-md"
+                className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl object-cover ring-2 ring-white/30 shadow-md"
               />
               <span className="absolute -bottom-1 -right-1 flex h-3.5 w-3.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-emerald-500 ring-2 ring-blue-900" />
               </span>
             </div>
-            <div>
-              <span className="text-2xl font-black tracking-tight text-white flex items-center gap-2.5">
+            <div className="min-w-0">
+              <span className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
                 Healora
-                <span className="text-xs px-2 py-0.5 font-bold rounded-md bg-blue-500/30 text-blue-200 border border-blue-400/40">
+                <span className="text-[11px] sm:text-xs px-2 py-0.5 font-bold rounded-md bg-blue-500/30 text-blue-200 border border-blue-400/40">
                   PRO
                 </span>
               </span>
-              <p className="text-xs font-medium text-blue-200/90 tracking-wider uppercase mt-0.5">{t.tagline}</p>
+              <p className="text-[10px] sm:text-xs font-medium text-blue-200/90 tracking-wider uppercase mt-0.5 truncate">{t.tagline}</p>
             </div>
           </div>
 
@@ -1337,13 +1362,13 @@ export default function App() {
             <a href="#guidelines" className="hover:text-cyan-300 text-white transition-colors py-1 border-b-2 border-transparent hover:border-cyan-400">{t.navGuide}</a>
           </nav>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 sm:gap-4 w-full md:w-auto">
             {/* Language Switcher */}
-            <div className="flex items-center gap-1 bg-white/10 p-1.5 rounded-xl border border-white/20 shadow-inner">
+            <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/20 shadow-inner">
               <Globe className="w-4 h-4 text-blue-200 ml-2 hidden sm:block" />
               <button 
                 onClick={() => setLang('en')}
-                className={`px-3.5 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
                   lang === 'en' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
@@ -1351,7 +1376,7 @@ export default function App() {
               </button>
               <button 
                 onClick={() => setLang('si')}
-                className={`px-3.5 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
                   lang === 'si' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
@@ -1359,7 +1384,7 @@ export default function App() {
               </button>
               <button 
                 onClick={() => setLang('ta')}
-                className={`px-3.5 py-1.5 text-sm font-semibold rounded-lg transition cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
                   lang === 'ta' ? 'bg-white text-blue-900 shadow-md font-bold' : 'text-blue-100 hover:text-white hover:bg-white/10'
                 }`}
               >
@@ -1368,7 +1393,7 @@ export default function App() {
             </div>
 
             {/* User Session UI */}
-            <div className="flex items-center gap-3 border-l border-white/20 pl-4">
+            <div className="flex items-center gap-2 sm:gap-3 md:border-l md:border-white/20 md:pl-4">
               <button
                 type="button"
                 onClick={() => {
@@ -1376,7 +1401,7 @@ export default function App() {
                   setClinicianMode(next);
                   if (next) setShowClinicianDrawer(true);
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer text-xs font-bold border ${
+                className={`min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer text-xs font-bold border ${
                   clinicianMode
                     ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50 shadow-xs'
                     : 'text-blue-100 border-white/20 hover:text-white hover:bg-white/10'
@@ -1389,7 +1414,8 @@ export default function App() {
 
               <button
                 onClick={() => setShowHistoryDrawer(true)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-blue-100 hover:text-white hover:bg-white/10 transition cursor-pointer text-sm font-medium"
+                className="min-h-[44px] flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg text-blue-100 hover:text-white hover:bg-white/10 transition cursor-pointer text-sm font-medium"
+                title="Scan Archive"
               >
                 <History className="w-4 h-4" />
                 <span className="hidden sm:inline">Scan Archive</span>
@@ -1398,7 +1424,7 @@ export default function App() {
               {currentUser ? (
                 <div className="relative">
                   <div 
-                    className="flex items-center gap-3 group cursor-pointer" 
+                    className="min-h-[44px] flex items-center gap-3 group cursor-pointer" 
                     onClick={() => setShowProfileMenu(!showProfileMenu)}
                   >
                     <div className="w-10 h-10 rounded-full bg-white/10 border border-white/20 flex items-center justify-center overflow-hidden text-white shadow-sm transition group-hover:bg-white/20">
@@ -1420,7 +1446,7 @@ export default function App() {
                         className="fixed inset-0 z-40" 
                         onClick={() => setShowProfileMenu(false)} 
                       />
-                      <div className="absolute top-full mt-3 right-0 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden animate-in slide-in-from-top-2 duration-200">
+                      <div className="absolute top-full mt-3 right-0 w-64 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden animate-in slide-in-from-top-2 duration-200">
                         <div className="p-4 bg-slate-50 border-b border-slate-100">
                           <p className="text-sm font-bold text-slate-900">{currentUser.name}</p>
                           <p className="text-xs text-slate-500 font-medium">{currentUser.email}</p>
@@ -1434,7 +1460,7 @@ export default function App() {
                               logout();
                               setShowProfileMenu(false);
                             }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer"
+                            className="w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer"
                           >
                             <LogOut className="w-4 h-4" />
                             Sign Out
@@ -1445,18 +1471,20 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 sm:gap-3">
                   <button
                     onClick={() => setShowAuthModal(true)}
-                    className="px-3.5 py-1.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                    className="min-h-[44px] px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
                   >
                     Login
                   </button>
                   <a 
                     href="#diagnostics"
-                    className="px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-3.5 sm:px-4 py-2 bg-white text-blue-900 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
                   >
-                    {t.navCta} <ArrowRight className="w-3.5 h-3.5 text-blue-800" />
+                    <span className="hidden sm:inline">{t.navCta}</span>
+                    <span className="sm:hidden">Scan</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-blue-800" />
                   </a>
                 </div>
               )}
@@ -1466,22 +1494,22 @@ export default function App() {
       </header>
 
       {/* Hero Section */}
-      <section className="no-print pt-12 pb-16 px-6 border-b border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-          <div className="lg:col-span-7 space-y-6 text-left">
+      <section className="no-print pt-8 pb-10 sm:pt-12 sm:pb-16 px-4 sm:px-6 border-b border-slate-200 bg-white">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          <div className="lg:col-span-7 space-y-5 sm:space-y-6 text-left min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
                 <Sparkles className="w-3.5 h-3.5" /> {t.heroBadge}
               </span>
               <button 
                 onClick={() => setShowVideoModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 transition cursor-pointer"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-100 transition cursor-pointer"
               >
                 <Play className="w-3 h-3 fill-red-600" /> Watch Walkthrough (2m 11s)
               </button>
             </div>
             
-            <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-slate-900 leading-[1.12]">
+            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight text-slate-900 leading-[1.12]">
               {t.heroTitle1} <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 via-sky-600 to-indigo-600">
                 {t.heroTitle2}
@@ -1491,52 +1519,52 @@ export default function App() {
               {t.heroDesc}
             </p>
 
-            <div className="grid grid-cols-3 max-w-lg pt-2 gap-3.5">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
-                <p className="text-2xl font-black text-slate-900">87.22%</p>
-                <p className="text-[11px] text-slate-500 font-medium mt-0.5">{t.statModelAcc}</p>
+            <div className="grid grid-cols-3 max-w-lg pt-2 gap-2 sm:gap-3.5">
+              <div className="p-2.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
+                <p className="text-lg sm:text-2xl font-black text-slate-900">87.22%</p>
+                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5 leading-tight">{t.statModelAcc}</p>
               </div>
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
-                <p className="text-2xl font-black text-blue-600">{t.statInstant}</p>
-                <p className="text-[11px] text-slate-500 font-medium mt-0.5">{t.statScreening}</p>
+              <div className="p-2.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
+                <p className="text-lg sm:text-2xl font-black text-blue-600">{t.statInstant}</p>
+                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5 leading-tight">{t.statScreening}</p>
               </div>
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
-                <p className="text-2xl font-black text-emerald-600">24 / 7</p>
-                <p className="text-[11px] text-slate-500 font-medium mt-0.5">{t.statTriage}</p>
+              <div className="p-2.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200 shadow-xs">
+                <p className="text-lg sm:text-2xl font-black text-emerald-600">24 / 7</p>
+                <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5 leading-tight">{t.statTriage}</p>
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-5 relative">
+          <div className="lg:col-span-5 relative min-w-0">
             <div className="relative mx-auto rounded-3xl overflow-hidden border border-slate-200 shadow-xl group">
               <img 
                 src={HERO_IMG} 
                 alt="Clinical Dermatology Workflow" 
-                className="w-full h-[380px] object-cover group-hover:scale-105 transition-transform duration-700"
+                className="w-full h-[240px] sm:h-[340px] lg:h-[380px] object-cover group-hover:scale-105 transition-transform duration-700"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent" />
               
               {/* Play Button Overlay on Hero Image */}
               <button 
                 onClick={() => setShowVideoModal(true)}
-                className="absolute inset-0 m-auto w-16 h-16 bg-white/90 hover:bg-white text-red-600 rounded-full flex items-center justify-center shadow-2xl transition-transform hover:scale-110 cursor-pointer backdrop-blur-xs"
+                className="absolute inset-0 m-auto w-14 h-14 sm:w-16 sm:h-16 bg-white/90 hover:bg-white text-red-600 rounded-full flex items-center justify-center shadow-2xl transition-transform hover:scale-110 cursor-pointer backdrop-blur-xs"
                 title="Play System Demo"
               >
-                <Play className="w-8 h-8 fill-red-600 ml-1" />
+                <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-red-600 ml-1" />
               </button>
 
-              <div className="absolute bottom-4 left-4 right-4 p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
-                      <Stethoscope className="w-5 h-5" />
+              <div className="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 p-3 sm:p-4 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-lg">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <div className="p-2 sm:p-2.5 bg-blue-50 text-blue-600 rounded-xl flex-shrink-0">
+                      <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">{t.heroCardTitle}</p>
-                      <p className="text-[11px] text-slate-500">{t.heroCardSub}</p>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">{t.heroCardTitle}</p>
+                      <p className="text-[11px] text-slate-500 truncate">{t.heroCardSub}</p>
                     </div>
                   </div>
-                  <span className="text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-1 rounded-lg">Demo Available</span>
+                  <span className="text-[10px] text-blue-600 font-bold bg-blue-50 px-2 py-1 rounded-lg flex-shrink-0">Demo Available</span>
                 </div>
               </div>
             </div>
@@ -1545,7 +1573,7 @@ export default function App() {
       </section>
 
       {/* Main Diagnostic Workspace */}
-      <main id="diagnostics" className="max-w-6xl mx-auto px-6 py-12 space-y-8">
+      <main id="diagnostics" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6 sm:space-y-8">
         {qualityWarning && (
           <div className="no-print p-4 sm:p-5 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-2xl flex items-start justify-between gap-4 shadow-sm">
             <div className="flex items-start gap-3">
@@ -1582,11 +1610,27 @@ export default function App() {
                         ? 'குறிப்பு: கேமராவை 10-15 செ.மீ தூரத்தில் நிலையாகப் பிடித்து, சரியாக focus செய்து மீண்டும் எடுக்கவும்.'
                         : 'Tip: Hold the camera steady 10–15 cm from the lesion and tap to lock sharp focus before capturing.')}
                 </p>
+                {canForceScan && file && (
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={() => submitDiagnostic(true)}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-900 text-xs font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <Scan className="w-3.5 h-3.5" />
+                      Bypass / Force Clinical Scan
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setQualityWarning(null)}
+              onClick={() => {
+                setQualityWarning(null);
+                setCanForceScan(false);
+              }}
               aria-label="Dismiss image quality warning"
               className="p-1 text-amber-700 hover:text-amber-950 hover:bg-amber-100 rounded-lg transition cursor-pointer flex-shrink-0"
             >
@@ -1601,7 +1645,7 @@ export default function App() {
               <div className="p-2 bg-rose-100 rounded-xl border border-rose-300 flex-shrink-0">
                 <ShieldAlert className="w-5 h-5 text-rose-700" />
               </div>
-              <div className="space-y-1 text-sm">
+              <div className="space-y-1.5 text-sm">
                 <p className="font-bold text-rose-900">
                   {lang === 'si'
                     ? 'සායනික වලංගුකරණ අනතුරු ඇඟවීම'
@@ -1610,11 +1654,27 @@ export default function App() {
                     : 'Clinical Validation Alert'}
                 </p>
                 <p className="font-medium text-rose-800">{error}</p>
+                {canForceScan && file && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => submitDiagnostic(true)}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white border border-rose-400 hover:bg-rose-100 text-rose-900 text-xs font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <Scan className="w-3.5 h-3.5" />
+                      Bypass / Force Clinical Scan
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
             <button
               type="button"
-              onClick={() => setError(null)}
+              onClick={() => {
+                setError(null);
+                setCanForceScan(false);
+              }}
               aria-label="Dismiss error alert"
               className="p-1 text-rose-700 hover:text-rose-950 hover:bg-rose-100 rounded-lg transition cursor-pointer flex-shrink-0"
             >
@@ -1627,8 +1687,8 @@ export default function App() {
           
           {/* Intake Console */}
           <div className="flex flex-col gap-6">
-            <div className="no-print bg-white border border-slate-200/80 shadow-sm rounded-2xl p-6 space-y-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div className="no-print bg-white border border-slate-200/80 shadow-sm rounded-2xl p-4 sm:p-6 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Scan className="w-4 h-4 text-blue-600" /> {t.intakeTitle}
               </h2>
@@ -1636,14 +1696,14 @@ export default function App() {
             </div>
 
             <form onSubmit={handleAnalyze} className="space-y-5">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="block text-xs font-semibold text-slate-700">{t.dermCapture}</label>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                     <button
                       type="button"
                       onClick={startCamera}
-                      className="text-[11px] text-blue-600 hover:text-blue-700 transition flex items-center gap-1 cursor-pointer font-medium underline"
+                      className="min-h-[44px] sm:min-h-0 px-2 text-xs sm:text-[11px] text-blue-600 hover:text-blue-700 transition flex items-center gap-1 cursor-pointer font-medium underline"
                     >
                       <Camera className="w-3.5 h-3.5" /> {t.liveCamera}
                     </button>
@@ -1660,16 +1720,45 @@ export default function App() {
                             setResult(null);
                             setError(null);
                             setQualityWarning(null);
+                            setCanForceScan(false);
                           });
                       }}
-                      className="text-[11px] text-slate-500 hover:text-slate-700 transition underline cursor-pointer font-medium"
+                      className="min-h-[44px] sm:min-h-0 px-2 text-xs sm:text-[11px] text-slate-500 hover:text-slate-700 transition underline cursor-pointer font-medium"
                     >
                       {t.loadSample}
                     </button>
                   </div>
                 </div>
 
-                <div className="relative group border-2 border-dashed border-blue-200 hover:border-blue-400 rounded-xl p-4 flex flex-col items-center justify-center transition-all bg-slate-50/60 hover:bg-blue-50/30 min-h-[200px] overflow-hidden">
+                {/* Hidden mobile camera & gallery inputs */}
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handleImageChange}
+                  className="hidden"
+                />
+                <input
+                  ref={galleryInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageChange}
+                  className="hidden"
+                />
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openImageInput(galleryInputRef)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openImageInput(galleryInputRef);
+                    }
+                  }}
+                  className="relative group border-2 border-dashed border-blue-200 hover:border-blue-400 rounded-xl p-4 flex flex-col items-center justify-center transition-all bg-slate-50/60 hover:bg-blue-50/30 min-h-[190px] sm:min-h-[200px] overflow-hidden cursor-pointer"
+                >
                   {preview ? (
                     <div className="relative w-full h-48">
                       <img src={preview} alt="Lesion Preview" className="w-full h-full object-contain rounded-xl" />
@@ -1688,13 +1777,39 @@ export default function App() {
                       </div>
                     </div>
                   )}
-                  <input 
-                    type="file" 
-                    accept="image/*" 
-                    capture="environment"
-                    onChange={handleImageChange}
-                    className="absolute inset-0 opacity-0 cursor-pointer" 
-                  />
+                </div>
+
+                {/* Dedicated Mobile Camera & Gallery Touch Picker */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openImageInput(cameraInputRef)}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition shadow-xs cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                    <span>
+                      {lang === 'si'
+                        ? 'ඡායාරූපයක් ගන්න (කැමරාව)'
+                        : lang === 'ta'
+                        ? 'புகைப்படம் எடு (கேமரா)'
+                        : 'Take Photo (Camera)'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openImageInput(galleryInputRef)}
+                    className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 text-xs font-bold transition shadow-xs cursor-pointer"
+                  >
+                    <ImageIcon className="w-4 h-4 text-slate-600 flex-shrink-0" />
+                    <span>
+                      {lang === 'si'
+                        ? 'ගැලරියෙන් උඩුගත කරන්න'
+                        : lang === 'ta'
+                        ? 'கேலரியில் இருந்து பதிவேற்று'
+                        : 'Upload from Gallery'}
+                    </span>
+                  </button>
                 </div>
 
                 {/* Zero-Retention Clinical Privacy Banner */}
@@ -1709,7 +1824,7 @@ export default function App() {
               </div>
 
               {/* Patient Metadata Grid */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-slate-700 flex items-center gap-1">
                     <User className="w-3.5 h-3.5 text-slate-400" /> {t.patientAge}
@@ -1720,7 +1835,7 @@ export default function App() {
                     max="105" 
                     value={age} 
                     onChange={(e) => setAge(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
+                    className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
                   />
                 </div>
 
@@ -1729,7 +1844,7 @@ export default function App() {
                   <select 
                     value={sex} 
                     onChange={(e) => setSex(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
+                    className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
                   >
                     <option value="male">{t.sexMale}</option>
                     <option value="female">{t.sexFemale}</option>
@@ -1745,7 +1860,7 @@ export default function App() {
                 <select 
                   value={loc} 
                   onChange={(e) => setLoc(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition capitalize"
+                  className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3.5 py-2.5 text-sm text-slate-800 focus:border-blue-500 shadow-xs outline-none transition capitalize"
                 >
                   {LOCALIZATIONS.map(item => (
                     <option key={item.value} value={item.value}>
@@ -1768,7 +1883,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setShowSymptoms((prev) => !prev)}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 px-2.5 py-1 rounded-lg bg-white border border-slate-200 transition cursor-pointer"
+                    className="min-h-[44px] sm:min-h-0 text-[11px] font-semibold text-blue-600 hover:text-blue-700 px-3 py-1.5 rounded-lg bg-white border border-slate-200 transition cursor-pointer"
                   >
                     {showSymptoms ? symptomT.toggleHide : symptomT.toggleShow}
                   </button>
@@ -1776,32 +1891,32 @@ export default function App() {
 
                 {showSymptoms && (
                   <div className="space-y-2.5 pt-1">
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
+                    <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
                       <input
                         type="checkbox"
                         checked={isEvolving}
                         onChange={(e) => setIsEvolving(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0"
                       />
                       <span className="font-medium leading-snug">{symptomT.qEvolving}</span>
                     </label>
 
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition cursor-pointer text-xs text-slate-700">
+                    <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition cursor-pointer text-xs text-slate-700">
                       <input
                         type="checkbox"
                         checked={isBleeding}
                         onChange={(e) => setIsBleeding(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer flex-shrink-0"
                       />
                       <span className="font-medium leading-snug">{symptomT.qBleeding}</span>
                     </label>
 
-                    <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
+                    <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-lg bg-white border border-slate-200 hover:border-blue-300 transition cursor-pointer text-xs text-slate-700">
                       <input
                         type="checkbox"
                         checked={isItchy}
                         onChange={(e) => setIsItchy(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer flex-shrink-0"
                       />
                       <span className="font-medium leading-snug">{symptomT.qItchy}</span>
                     </label>
@@ -1811,7 +1926,7 @@ export default function App() {
                       <select
                         value={duration}
                         onChange={(e) => setDuration(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
+                        className="w-full min-h-[44px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:border-blue-500 shadow-xs outline-none transition"
                       >
                         {symptomT.durations.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -1825,23 +1940,49 @@ export default function App() {
               </div>
 
               {qualityWarning && (
-                <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl flex items-center gap-2.5 text-xs font-medium">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0" />
-                  <span>{qualityWarning.message}</span>
+                <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl space-y-2 text-xs font-medium">
+                  <div className="flex items-center gap-2.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0" />
+                    <span>{qualityWarning.message}</span>
+                  </div>
+                  {canForceScan && file && (
+                    <button
+                      type="button"
+                      onClick={() => submitDiagnostic(true)}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <Scan className="w-3.5 h-3.5" />
+                      Bypass / Force Clinical Scan
+                    </button>
+                  )}
                 </div>
               )}
 
               {error && (
-                <div className="p-3.5 bg-rose-50 border-2 border-rose-300 text-rose-900 rounded-xl flex items-center gap-2.5 text-xs font-semibold">
-                  <ShieldAlert className="w-4 h-4 text-rose-700 flex-shrink-0" />
-                  <span>{error}</span>
+                <div className="p-3.5 bg-rose-50 border-2 border-rose-300 text-rose-900 rounded-xl space-y-2 text-xs font-semibold">
+                  <div className="flex items-center gap-2.5">
+                    <ShieldAlert className="w-4 h-4 text-rose-700 flex-shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                  {canForceScan && file && (
+                    <button
+                      type="button"
+                      onClick={() => submitDiagnostic(true)}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-400 hover:bg-rose-100 text-rose-900 text-[11px] font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      <Scan className="w-3.5 h-3.5" />
+                      Bypass / Force Clinical Scan
+                    </button>
+                  )}
                 </div>
               )}
 
               <button
                 type="submit"
                 disabled={loading || !file}
-                className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-sm transition-all flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer text-sm"
+                className="w-full min-h-[48px] py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-sm transition-all flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer text-sm"
               >
                 {loading ? (
                   <>
@@ -1863,7 +2004,7 @@ export default function App() {
             {result ? (
               <div
                 id="printable-medical-report"
-                className={`space-y-6 rounded-2xl p-6 shadow-sm ${
+                className={`space-y-6 rounded-2xl p-4 sm:p-6 shadow-sm ${
                   result.prediction.is_uncertain
                     ? 'bg-amber-50/40 border-2 border-amber-400'
                     : 'bg-white border border-slate-200/80'
@@ -2068,9 +2209,9 @@ export default function App() {
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full pt-2">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 w-full pt-2">
                         <div className="text-center space-y-3">
-                          <div className="w-full h-80 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
+                          <div className="w-full h-56 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
                             <img src={preview} alt="Lesion Input" className="w-full h-full object-contain" />
                           </div>
                           <p className="text-xs text-slate-600 font-semibold">
@@ -2078,7 +2219,7 @@ export default function App() {
                           </p>
                         </div>
                         <div className="text-center space-y-3">
-                          <div className="w-full h-80 rounded-2xl overflow-hidden bg-slate-100 border border-blue-200 relative group flex items-center justify-center">
+                          <div className="w-full h-56 sm:h-80 rounded-2xl overflow-hidden bg-slate-100 border border-blue-200 relative group flex items-center justify-center">
                             <img src={result.heatmap_overlay} alt="Attention Overlay" className="w-full h-full object-contain transition-opacity duration-300 group-hover:opacity-0" />
                             <img src={preview} alt="Base" className="w-full h-full object-contain absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                             <div className="absolute bottom-3 right-3 px-2.5 py-1 bg-black/60 backdrop-blur-sm rounded text-[10px] text-white font-mono pointer-events-none">Hover to compare</div>
@@ -2190,7 +2331,7 @@ export default function App() {
                       type="button"
                       onClick={handleDownloadReferralPdf}
                       disabled={isGeneratingPdf}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
+                      className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
                     >
                       {isGeneratingPdf ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -2281,8 +2422,8 @@ export default function App() {
 
 
       {/* Prevention & Skin Health */}
-      <section id="prevention" className="no-print py-16 border-t border-slate-200 bg-slate-50">
-        <div className="max-w-7xl mx-auto px-6 space-y-8">
+      <section id="prevention" className="no-print py-12 sm:py-16 border-t border-slate-200 bg-slate-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-blue-600">{t.prevTag}</span>
@@ -2338,8 +2479,8 @@ export default function App() {
       </section>
 
       {/* ABCDE Clinical Guide */}
-      <section id="guidelines" className="no-print py-16 border-t border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto px-6 space-y-8">
+      <section id="guidelines" className="no-print py-12 sm:py-16 border-t border-slate-200 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="space-y-1">
             <span className="text-xs font-bold uppercase tracking-wider text-blue-600">{t.abcdeTag}</span>
             <h2 className="text-2xl font-black text-slate-900">{t.abcdeTitle}</h2>

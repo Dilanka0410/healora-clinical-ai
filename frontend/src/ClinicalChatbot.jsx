@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Sparkles, Mic, MicOff } from 'lucide-react';
 
-const CHAT_API_URL = 'http://127.0.0.1:8000/chat';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const CHAT_API_URL = `${API_BASE_URL}/chat`;
 
 const SPEECH_LOCALES = {
   si: 'si-LK',
@@ -35,7 +36,7 @@ const CHAT_I18N = {
       'When to see a doctor?',
       'Should I upload a scan?'
     ],
-    unreachableError: 'Cannot reach the local Healora backend (http://127.0.0.1:8000). Please make sure the FastAPI server is running locally, and consult a board-certified dermatologist for urgent evaluations.',
+    unreachableError: `Cannot reach the Healora backend (${API_BASE_URL}). Please make sure the FastAPI server is running, and consult a board-certified dermatologist for urgent evaluations.`,
     serverError: 'The Healora AI service returned an unexpected error. Please try again shortly or consult a certified dermatologist.'
   },
   si: {
@@ -63,7 +64,7 @@ const CHAT_I18N = {
       'වෛද්‍යවරයෙකු හමුවිය යුත්තේ කවදාද?',
       'මම ස්කෑන් එකක් උඩුගත කළ යුතුද?'
     ],
-    unreachableError: 'ප්‍රාදේශීය Healora සේවාදායකය (http://127.0.0.1:8000) වෙත සම්බන්ධ විය නොහැක. කරුණාකර FastAPI backend සේවාව ක්‍රියාත්මක බව තහවුරු කර ගන්න.',
+    unreachableError: `Healora සේවාදායකය (${API_BASE_URL}) වෙත සම්බන්ධ විය නොහැක. කරුණාකර FastAPI backend සේවාව ක්‍රියාත්මක බව තහවුරු කර ගන්න.`,
     serverError: 'Healora AI සේවාවෙන් දෝෂයක් ඇති විය. කරුණාකර මොහොතකින් නැවත උත්සාහ කරන්න.'
   },
   ta: {
@@ -91,7 +92,7 @@ const CHAT_I18N = {
       'மருத்துவரை எப்போது பார்க்க வேண்டும்?',
       'ஸ்கேன் பதிவேற்ற வேண்டுமா?'
     ],
-    unreachableError: 'உள்ளூர் Healora பின்புல சேவையகத்தை (http://127.0.0.1:8000) அணுக முடியவில்லை. FastAPI சேவையகம் இயங்குகிறதா எனச் சரிபார்க்கவும்.',
+    unreachableError: `Healora பின்புல சேவையகத்தை (${API_BASE_URL}) அணுக முடியவில்லை. FastAPI சேவையகம் இயங்குகிறதா எனச் சரிபார்க்கவும்.`,
     serverError: 'Healora AI சேவையில் எதிர்பாராத பிழை ஏற்பட்டது. சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.'
   }
 };
@@ -337,16 +338,16 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
         type="button"
         onClick={() => setIsOpen(true)}
         aria-label={ui.fabLabel}
-        className={`fixed bottom-6 right-6 z-50 p-4 bg-blue-600 text-white rounded-full shadow-2xl hover:bg-blue-700 transition-transform ${isOpen ? 'scale-0 pointer-events-none' : 'scale-100'} cursor-pointer flex items-center justify-center group`}
+        className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 min-w-[48px] min-h-[48px] p-3.5 sm:p-4 bg-blue-600 text-white rounded-full shadow-2xl hover:bg-blue-700 transition-transform ${isOpen ? 'scale-0 pointer-events-none' : 'scale-100'} cursor-pointer flex items-center justify-center group`}
       >
         <MessageCircle className="w-6 h-6" />
-        <span className="absolute right-full mr-4 bg-slate-900 text-white text-xs px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none">
+        <span className="hidden sm:block absolute right-full mr-4 bg-slate-900 text-white text-xs px-3 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition whitespace-nowrap pointer-events-none">
           {ui.fabLabel}
         </span>
       </button>
 
-      {/* Chat Window */}
-      <div className={`fixed bottom-6 right-6 z-50 w-[350px] h-[550px] max-h-[85vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col transition-all duration-300 transform origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'}`}>
+      {/* Chat Window (Mobile bottom-sheet friendly, sm:w-96 desktop) */}
+      <div className={`fixed bottom-3 right-3 sm:bottom-6 sm:right-6 z-50 w-[92vw] sm:w-96 max-w-[420px] h-[74vh] sm:h-[550px] max-h-[80vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col transition-all duration-300 transform origin-bottom-right ${isOpen ? 'scale-100 opacity-100' : 'scale-0 opacity-0 pointer-events-none'}`}>
         {/* Header */}
         <div className="bg-blue-600 text-white p-4 rounded-t-2xl flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-2">
@@ -533,7 +534,7 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
             }
             handleSend();
           }}
-          className="p-3 bg-white rounded-b-2xl flex items-center gap-2 flex-shrink-0"
+          className="p-2.5 sm:p-3 bg-white rounded-b-2xl flex items-center gap-2 flex-shrink-0"
         >
           <input
             type="text"
@@ -547,7 +548,7 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
                   ? ui.listeningPlaceholder
                   : ui.placeholder
             }
-            className="flex-1 bg-slate-100 border-none rounded-xl px-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition disabled:opacity-50"
+            className="min-w-0 flex-1 min-h-[44px] bg-slate-100 border-none rounded-xl px-3.5 py-2 text-sm sm:text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 transition disabled:opacity-50"
           />
           <button
             type="button"
@@ -561,7 +562,7 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
                   : `${ui.voiceStartLabel} (${SPEECH_LOCALES[chatLang || lang || 'en'] || 'en-US'})`
             }
             aria-label={isListening ? ui.voiceStopLabel : ui.voiceStartLabel}
-            className={`relative w-8 h-8 flex items-center justify-center rounded-full transition cursor-pointer flex-shrink-0 disabled:opacity-50 ${
+            className={`relative min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center rounded-full transition cursor-pointer flex-shrink-0 disabled:opacity-50 ${
               isListening
                 ? 'bg-rose-600 text-white ring-4 ring-rose-200 animate-pulse'
                 : !SpeechRecognitionAPI
@@ -573,18 +574,18 @@ export default function ClinicalChatbot({ lang = 'en', scanResult = null, onOpen
               <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 border border-white animate-ping" />
             )}
             {!SpeechRecognitionAPI ? (
-              <MicOff className="w-3.5 h-3.5" />
+              <MicOff className="w-4 h-4" />
             ) : (
-              <Mic className="w-3.5 h-3.5" />
+              <Mic className="w-4 h-4" />
             )}
           </button>
           <button
             type="submit"
             disabled={!input.trim() || isLoading}
             aria-label="Send message"
-            className="w-8 h-8 flex items-center justify-center bg-blue-600 text-white rounded-full hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex-shrink-0"
+            className="min-w-[44px] min-h-[44px] w-11 h-11 flex items-center justify-center bg-blue-600 text-white rounded-full hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer flex-shrink-0"
           >
-            <Send className="w-3.5 h-3.5" />
+            <Send className="w-4 h-4" />
           </button>
         </form>
       </div>

@@ -115,6 +115,21 @@ export default function App() {
   const [pendingSignup, setPendingSignup] = useState(null);
   const [verifiedPendingUser, setVerifiedPendingUser] = useState(null);
   const [otpState, setOtpState] = useState(null);
+  const currentUserRef = useRef(currentUser);
+  const pendingSignupRef = useRef(pendingSignup);
+  const verifiedPendingUserRef = useRef(verifiedPendingUser);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
+
+  useEffect(() => {
+    pendingSignupRef.current = pendingSignup;
+  }, [pendingSignup]);
+
+  useEffect(() => {
+    verifiedPendingUserRef.current = verifiedPendingUser;
+  }, [verifiedPendingUser]);
 
   const [historyList, setHistoryList] = useState(() => {
     try {
@@ -193,13 +208,19 @@ export default function App() {
   useEffect(() => {
     const onHashChange = () => {
       const next = getHashRoute();
-      if (!currentUser) {
+      const activeUser = currentUserRef.current;
+      const activePendingSignup = pendingSignupRef.current;
+      const activeVerifiedUser = verifiedPendingUserRef.current;
+
+      if (!activeUser) {
         if (next === 'signin' || next === 'login') setRoute('signin');
         else if (next === 'signup' || next === 'register') setRoute('signup');
-        else if (next === 'verify' && pendingSignup) setRoute('verify');
-        else if ((next === 'post_welcome' || next === 'onboarding') && verifiedPendingUser) {
+        else if (next === 'verify' && activePendingSignup) setRoute('verify');
+        else if ((next === 'post_welcome' || next === 'onboarding') && activeVerifiedUser) {
           setRoute('post_welcome');
-        } else setRoute('welcome');
+        } else {
+          setRoute('welcome');
+        }
       } else if (next === 'post_welcome' || next === 'onboarding') {
         setRoute('post_welcome');
       } else if (next && APP_PAGES.includes(next)) {
@@ -210,36 +231,41 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [currentUser, pendingSignup, verifiedPendingUser]);
+  }, []);
 
   const navigateTo = (nextRoute) => {
     setRoute(nextRoute);
     const targetHash = `#/${nextRoute}`;
     if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash;
+      window.history.pushState(null, '', targetHash);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOnboardingComplete = () => {
     localStorage.setItem(ONBOARDING_KEY, 'true');
-    if (verifiedPendingUser) {
-      setCurrentUser(verifiedPendingUser);
-      localStorage.setItem(SESSION_KEY, JSON.stringify(verifiedPendingUser));
+    const pendingVerified = verifiedPendingUserRef.current || verifiedPendingUser;
+    if (pendingVerified) {
+      currentUserRef.current = pendingVerified;
+      verifiedPendingUserRef.current = null;
+      setCurrentUser(pendingVerified);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(pendingVerified));
       setVerifiedPendingUser(null);
       navigateTo('home');
       return;
     }
-    navigateTo(currentUser ? 'home' : 'welcome');
+    navigateTo(currentUserRef.current ? 'home' : 'welcome');
   };
 
   const handleAuthenticated = (user) => {
+    currentUserRef.current = user;
     setCurrentUser(user);
     localStorage.setItem(SESSION_KEY, JSON.stringify(user));
     navigateTo('home');
   };
 
   const handleOtpSent = ({ pendingUser, simulated, demoOtp, usedLocalFallback }) => {
+    pendingSignupRef.current = pendingUser;
     setPendingSignup(pendingUser);
     setOtpState({ simulated, demoOtp, usedLocalFallback });
     navigateTo('verify');
@@ -265,6 +291,8 @@ export default function App() {
       district: verifiedUser.district || 'colombo',
       email: verifiedUser.email,
     };
+    verifiedPendingUserRef.current = sessionUser;
+    pendingSignupRef.current = null;
     setVerifiedPendingUser(sessionUser);
     setPendingSignup(null);
     setOtpState(null);
@@ -272,6 +300,9 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    currentUserRef.current = null;
+    pendingSignupRef.current = null;
+    verifiedPendingUserRef.current = null;
     setCurrentUser(null);
     localStorage.removeItem(SESSION_KEY);
     setPendingSignup(null);

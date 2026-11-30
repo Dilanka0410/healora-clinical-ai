@@ -98,6 +98,7 @@ export default function SignUpScreen({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    e.stopPropagation();
     if (submitting) return;
     setError('');
 
@@ -130,6 +131,9 @@ export default function SignUpScreen({
     let demoOtp = String(Math.floor(100000 + Math.random() * 900000));
     let usedLocalFallback = false;
 
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
+
     try {
       const res = await fetch(`${API_BASE_URL}/send-otp`, {
         method: 'POST',
@@ -139,6 +143,7 @@ export default function SignUpScreen({
           name: cleanName,
           lang,
         }),
+        signal: controller?.signal,
       });
 
       if (res.ok) {
@@ -151,6 +156,7 @@ export default function SignUpScreen({
     } catch {
       usedLocalFallback = true;
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       setSubmitting(false);
     }
 
@@ -225,7 +231,12 @@ export default function SignUpScreen({
           </div>
 
           {/* Clean Borderless Light-Gray Rounded Form */}
-          <form id="healora-signup-form" onSubmit={handleSubmit} className="space-y-3.5">
+          <form
+            id="healora-signup-form"
+            onSubmit={handleSubmit}
+            className="flex-1 flex flex-col justify-between space-y-5"
+          >
+            <div className="space-y-3.5">
             {error && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
@@ -334,20 +345,20 @@ export default function SignUpScreen({
                 {c.termsSuffix}
               </span>
             </label>
-          </form>
-        </div>
+            </div>
 
-        {/* Bottom Primary Pill CTA */}
-        <div className="pt-2 pb-2">
-          <button
-            type="submit"
-            form="healora-signup-form"
-            disabled={submitting}
-            className="w-full rounded-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] py-4 px-6 text-white text-sm sm:text-base font-semibold shadow-lg transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-          >
-            {submitting && <RefreshCw className="w-4 h-4 animate-spin" />}
-            <span>{submitting ? c.sendingCode : c.getStarted}</span>
-          </button>
+            {/* Bottom Primary Pill CTA */}
+            <div className="pt-2 pb-2">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] py-4 px-6 text-white text-sm sm:text-base font-semibold shadow-lg transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {submitting && <RefreshCw className="w-4 h-4 animate-spin" />}
+                <span>{submitting ? c.sendingCode : c.getStarted}</span>
+              </button>
+            </div>
+          </form>
         </div>
       </div>
     </div>

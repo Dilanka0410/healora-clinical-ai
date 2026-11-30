@@ -151,6 +151,7 @@ export default function VerifyScreen({
 
   const handleVerify = async (e) => {
     e.preventDefault();
+    e.stopPropagation();
     if (verifying) return;
     setError('');
     setInfoMsg('');

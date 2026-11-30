@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Sparkles, Mic, MicOff } from 'lucide-react';
+import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Sparkles, Mic, MicOff, Volume2, Square } from 'lucide-react';
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const CHAT_API_URL = `${API_BASE_URL}/chat`;
@@ -25,6 +25,9 @@ const CHAT_I18N = {
     voiceUnsupported: 'Voice input is not supported in this browser. Please try Chrome or Edge, or type your question.',
     voiceDenied: 'Microphone permission was denied. Please allow microphone access in your browser settings.',
     voiceError: 'Could not capture speech clearly. Please try again.',
+    listenLabel: 'Listen',
+    stopListenLabel: 'Stop',
+    ttsUnsupported: 'Text-to-speech is not supported in this browser.',
     disclaimer: 'Dermatologist / biopsy required for definitive diagnosis.',
     watchDemo: 'Watch Demo Walkthrough',
     scanLinked: 'Scan context linked',
@@ -54,6 +57,9 @@ const CHAT_I18N = {
     voiceUnsupported: 'මෙම බ්‍රව්සරයේ හඬ ආදානය (Voice Input) සඳහා සහාය නොදක්වයි. Chrome හෝ Edge භාවිත කරන්න.',
     voiceDenied: 'මයික්‍රෆෝන අවසරය ප්‍රතික්ෂේප විය. බ්‍රව්සර් සැකසුම් වලින් මයික්‍රෆෝනයට අවසර දෙන්න.',
     voiceError: 'හඬ පැහැදිලිව හඳුනාගත නොහැකි විය. නැවත උත්සාහ කරන්න.',
+    listenLabel: 'අසන්න',
+    stopListenLabel: 'නවතන්න',
+    ttsUnsupported: 'මෙම බ්‍රව්සරයේ හඬින් කියවීමේ පහසුකම සඳහා සහාය නොදක්වයි.',
     disclaimer: 'ස්ථිර රෝග විනිශ්චය සඳහා චර්ම රෝග වෛද්‍යවරයෙකු / Biopsy පරීක්ෂාව අවශ්‍ය වේ.',
     watchDemo: 'වීඩියෝ මගපෙන්වීම බලන්න',
     scanLinked: 'ස්කෑන් ප්‍රතිඵලය සම්බන්ධ කර ඇත',
@@ -83,6 +89,9 @@ const CHAT_I18N = {
     voiceUnsupported: 'இந்த உலாவியில் குரல் உள்ளீடு ஆதரிக்கப்படவில்லை. Chrome அல்லது Edge-ஐப் பயன்படுத்தவும்.',
     voiceDenied: 'மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. உலாவி அமைப்புகளில் மைக்ரோஃபோனை அனுமதிக்கவும்.',
     voiceError: 'குரலைத் தெளிவாகப் புரிந்துகொள்ள முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
+    listenLabel: 'கேளுங்கள்',
+    stopListenLabel: 'நிறுத்து',
+    ttsUnsupported: 'இந்த உலாவியில் குரல் வாசிப்பு வசதி ஆதரிக்கப்படவில்லை.',
     disclaimer: 'உறுதியான நோயறிதலுக்கு தோல் மருத்துவர் / பயாப்ஸி அவசியம்.',
     watchDemo: 'டெமோ வீடியோவைப் பார்க்கவும்',
     scanLinked: 'ஸ்கேன் தகவல் இணைக்கப்பட்டது',
@@ -147,6 +156,7 @@ export default function ClinicalChatbot({
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [speakingMsgIdx, setSpeakingMsgIdx] = useState(null);
   const [voiceToast, setVoiceToast] = useState('');
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
@@ -158,6 +168,22 @@ export default function ClinicalChatbot({
     typeof window !== 'undefined'
       ? window.SpeechRecognition || window.webkitSpeechRecognition
       : null;
+
+  const SpeechSynthesisAPI =
+    typeof window !== 'undefined' && 'speechSynthesis' in window
+      ? window.speechSynthesis
+      : null;
+
+  const stopSpeechSynthesis = () => {
+    if (SpeechSynthesisAPI) {
+      try {
+        SpeechSynthesisAPI.cancel();
+      } catch {
+        // ignore synthesis cancel error
+      }
+    }
+    setSpeakingMsgIdx(null);
+  };
 
   const stopVoiceInput = () => {
     userStoppedRef.current = true;
@@ -199,6 +225,13 @@ export default function ClinicalChatbot({
           // ignore cleanup errors
         }
         recognitionRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore cleanup errors
+        }
       }
     };
   }, []);
@@ -308,7 +341,55 @@ export default function ClinicalChatbot({
   };
 
   const clearChat = () => {
+    stopSpeechSynthesis();
     setMessages([{ type: 'bot', text: ui.welcome }]);
+  };
+
+  const toggleSpeakMessage = (msgText, idx) => {
+    if (!SpeechSynthesisAPI || typeof SpeechSynthesisUtterance === 'undefined') {
+      setVoiceToast(ui.ttsUnsupported);
+      return;
+    }
+
+    if (speakingMsgIdx === idx) {
+      stopSpeechSynthesis();
+      return;
+    }
+
+    try {
+      SpeechSynthesisAPI.cancel();
+    } catch {
+      // ignore cancel errors
+    }
+
+    const activeLang = chatLang || lang || 'en';
+    const targetLocale = /[\u0D80-\u0DFF]/.test(msgText)
+      ? 'si-LK'
+      : /[\u0B80-\u0BFF]/.test(msgText)
+        ? 'ta-LK'
+        : SPEECH_LOCALES[activeLang] || 'en-US';
+
+    const utterance = new SpeechSynthesisUtterance(msgText);
+    utterance.lang = targetLocale;
+    utterance.rate = 0.95;
+
+    const voices = typeof SpeechSynthesisAPI.getVoices === 'function' ? SpeechSynthesisAPI.getVoices() : [];
+    const matchedVoice =
+      voices.find((v) => v.lang?.toLowerCase() === targetLocale.toLowerCase()) ||
+      voices.find((v) => v.lang?.toLowerCase().startsWith(targetLocale.split('-')[0].toLowerCase()));
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
+    }
+
+    utterance.onend = () => {
+      setSpeakingMsgIdx((curr) => (curr === idx ? null : curr));
+    };
+    utterance.onerror = () => {
+      setSpeakingMsgIdx((curr) => (curr === idx ? null : curr));
+    };
+
+    setSpeakingMsgIdx(idx);
+    SpeechSynthesisAPI.speak(utterance);
   };
 
   const toggleVoiceInput = () => {
@@ -499,7 +580,10 @@ export default function ClinicalChatbot({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsOpen(false)}
+                  onClick={() => {
+                    stopSpeechSynthesis();
+                    setIsOpen(false);
+                  }}
                   title="Close Chat"
                   className="text-blue-100 hover:text-white p-1.5 rounded-lg hover:bg-blue-700 transition cursor-pointer"
                 >
@@ -524,6 +608,7 @@ export default function ClinicalChatbot({
                       if (isListening || recognitionRef.current) {
                         stopVoiceInput();
                       }
+                      stopSpeechSynthesis();
                       setChatLang(item.code);
                     }}
                     disabled={isLoading}
@@ -573,7 +658,33 @@ export default function ClinicalChatbot({
                         ? 'bg-rose-50 border border-rose-200 text-rose-900 rounded-tl-none shadow-sm'
                         : 'bg-white border border-slate-200 text-slate-800 rounded-tl-none shadow-sm'
                   }`}>
-                    {msg.text}
+                    <p className="whitespace-pre-wrap">{msg.text}</p>
+                    {msg.type === 'bot' && (
+                      <div className="mt-2 pt-1.5 border-t border-slate-100 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => toggleSpeakMessage(msg.text, idx)}
+                          aria-label={speakingMsgIdx === idx ? ui.stopListenLabel : ui.listenLabel}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                            speakingMsgIdx === idx
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border-slate-200'
+                          }`}
+                        >
+                          {speakingMsgIdx === idx ? (
+                            <>
+                              <Square className="w-2.5 h-2.5 fill-current" />
+                              <span>{ui.stopListenLabel}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3 h-3" />
+                              <span>{ui.listenLabel}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

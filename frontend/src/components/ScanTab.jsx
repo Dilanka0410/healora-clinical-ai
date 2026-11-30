@@ -25,6 +25,10 @@ import {
   Image as ImageIcon,
   X,
   GitCompare,
+  MessageCircle,
+  Clock,
+  WifiOff,
+  Trash2,
 } from 'lucide-react';
 import {
   API_BASE_URL,
@@ -37,6 +41,7 @@ import {
   getRiskMeta,
   getLocalizedDisease,
   createThumbnailDataUrl,
+  buildWhatsAppReferralUrl,
 } from '../data/clinicalData';
 import { generateClinicalReferralPdf } from '../utils/pdfGenerator';
 import ClinicFinder from '../ClinicFinder';
@@ -62,13 +67,21 @@ const SCAN_UI = {
     heatmapCaption: 'Grad-CAM Heatmap',
     gradcamNote: '*Warm hues (red/yellow) highlight structural pigment regions driving DenseNet-121 triage classification.',
     downloadPdfBtn: 'Download Clinical Referral PDF',
+    whatsappShareBtn: 'Share via WhatsApp',
     evolutionBtn: 'Evolution (ABCDE)',
     clinicianReviewBtn: 'Clinician Review',
     editReviewBtn: 'Edit Review',
     viewfinderTitle: 'Clinical Viewfinder',
-    viewfinderHint: 'Align the suspicious lesion within the circular reticle in soft daylight.',
+    viewfinderHint: 'Center the spot inside the circle • Ensure bright lighting',
     cancelBtn: 'Cancel',
     captureBtn: 'Capture Photo',
+    saveOfflineBtn: 'Save Scan Offline (Queue for Sync)',
+    queuedBadge: 'Queued for Sync',
+    offlineQueueTitle: 'Offline Rural Sync Queue',
+    offlineQueueDesc: 'Saved locally on this device. Will sync automatically once internet returns.',
+    offlineQueuedConfirm: 'Saved locally to offline queue. It will sync automatically when connected.',
+    syncNowBtn: 'Sync Now',
+    syncingBtn: 'Syncing...',
   },
   si: {
     privacyLead: 'දත්ත සුරැකීමකින් තොර පෞද්ගලිකත්වය:',
@@ -89,13 +102,21 @@ const SCAN_UI = {
     heatmapCaption: 'Grad-CAM සිතියම',
     gradcamNote: '*රතු සහ කහ පැහැයෙන් පෙන්වන්නේ DenseNet-121 වර්ගීකරණය සඳහා වැඩිම අවධානයක් යොමු කළ කොටස්ය.',
     downloadPdfBtn: 'සායනික යොමු PDF ලබාගන්න',
+    whatsappShareBtn: 'WhatsApp හරහා යවන්න',
     evolutionBtn: 'කාලීන වෙනස (ABCDE)',
     clinicianReviewBtn: 'වෛද්‍ය සමාලෝචනය',
     editReviewBtn: 'සමාලෝචනය සංස්කරණය',
     viewfinderTitle: 'සජීවී සායනික කැමරාව',
-    viewfinderHint: 'මෘදු ස්වභාවික ආලෝකයේදී ලපය වෘත්තාකාර සීමාව තුළ තබන්න.',
+    viewfinderHint: 'ලපය වෘත්තය මැද තබන්න • හොඳ ආලෝකයක් ඇති බව තහවුරු කරන්න',
     cancelBtn: 'අවලංගු කරන්න',
     captureBtn: 'ඡායාරූපය ගන්න',
+    saveOfflineBtn: 'නොබැඳි පෝලිමට සුරකින්න (Save Offline)',
+    queuedBadge: 'සමමුහුර්ත කිරීමට පෝලිම්ගතයි',
+    offlineQueueTitle: 'නොබැඳි ස්කෑන් පෝලිම (Offline Queue)',
+    offlineQueueDesc: 'මෙම උපාංගයේ දේශීයව සුරැකී ඇත. අන්තර්ජාලය ලැබුණු විගස ස්වයංක්‍රීයව සමමුහුර්ත වේ.',
+    offlineQueuedConfirm: 'නොබැඳි පෝලිමට සාර්ථකව සුරැකුණි. අන්තර්ජාලය ලැබුණු විගස ස්වයංක්‍රීයව විශ්ලේෂණය වනු ඇත.',
+    syncNowBtn: 'දැන් සමමුහුර්ත කරන්න',
+    syncingBtn: 'සමමුහුර්ත වෙමින්...',
   },
   ta: {
     privacyLead: 'பூஜ்ஜிய-சேமிப்பு தனியுரிமை:',
@@ -116,13 +137,21 @@ const SCAN_UI = {
     heatmapCaption: 'Grad-CAM வெப்ப வரைபடம்',
     gradcamNote: '*சிவப்பு/மஞ்சள் நிறங்கள் DenseNet-121 வகைப்படுத்தலுக்கு முக்கியமாக கவனிக்கப்பட்ட பகுதிகளைக் காட்டுகின்றன.',
     downloadPdfBtn: 'மருத்துவ பரிந்துரை PDF பதிவிறக்கு',
+    whatsappShareBtn: 'WhatsApp மூலம் பகிரவும்',
     evolutionBtn: 'பரிணாமம் (ABCDE)',
     clinicianReviewBtn: 'மருத்துவர் மதிப்பீடு',
     editReviewBtn: 'மதிப்பீட்டைத் திருத்து',
     viewfinderTitle: 'நேரடி மருத்துவ கேமரா',
-    viewfinderHint: 'மென்மையான பகல் வெளிச்சத்தில் வட்டத்திற்குள் தழும்பை நேராக்கவும்.',
+    viewfinderHint: 'புள்ளியை வட்டத்திற்குள் மையப்படுத்தவும் • பிரகாசமான வெளிச்சத்தை உறுதிசெய்யவும்',
     cancelBtn: 'ரத்து செய்',
     captureBtn: 'புகைப்படம் எடு',
+    saveOfflineBtn: 'ஆஃப்லைனில் சேமிக்கவும் (Queue for Sync)',
+    queuedBadge: 'ஒத்திசைவுக்கு வரிசையில் உள்ளது',
+    offlineQueueTitle: 'ஆஃப்லைன் ஒத்திசைவு வரிசை',
+    offlineQueueDesc: 'இந்தச் சாதனத்தில் சேமிக்கப்பட்டது. இணையம் கிடைத்தவுடன் தானாக ஒத்திசைக்கப்படும்.',
+    offlineQueuedConfirm: 'ஆஃப்லைன் வரிசையில் சேமிக்கப்பட்டது. இணையம் கிடைத்தவுடன் தானாக பகுப்பாய்வு செய்யப்படும்.',
+    syncNowBtn: 'இப்போது ஒத்திசை',
+    syncingBtn: 'ஒத்திசைக்கிறது...',
   },
 };
 
@@ -140,6 +169,12 @@ export default function ScanTab({
   clinicianReviewer = '',
   preview,
   setPreview,
+  isOnline = true,
+  offlineQueue = [],
+  isSyncingQueue = false,
+  onQueueOfflineScan,
+  onRemoveQueuedScan,
+  onSyncOfflineQueue,
 }) {
   const t = I18N[lang] || I18N.en;
   const symptomT = SYMPTOM_I18N[lang] || SYMPTOM_I18N.en;
@@ -161,6 +196,7 @@ export default function ScanTab({
   const [scanMeta, setScanMeta] = useState(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [error, setError] = useState(null);
+  const [queuedNotice, setQueuedNotice] = useState(false);
   const [qualityWarning, setQualityWarning] = useState(null);
   const [canForceScan, setCanForceScan] = useState(false);
   const [heatmapView, setHeatmapView] = useState(() =>
@@ -259,6 +295,49 @@ export default function ScanTab({
     }
   };
 
+  const queueCurrentScanOffline = async (forceScan = false) => {
+    let compressedDataUrl = await createThumbnailDataUrl(preview, 512, 0.84);
+    if (!compressedDataUrl && file) {
+      compressedDataUrl = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    if (!compressedDataUrl) {
+      setError('Unable to compress image for offline storage.');
+      return false;
+    }
+
+    const now = new Date();
+    const queueId = `OFF-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+
+    onQueueOfflineScan?.({
+      queueId,
+      patientId,
+      date: now.toLocaleDateString('en-CA'),
+      formattedTimestamp: now.toLocaleString(),
+      createdAt: Date.now(),
+      age,
+      sex,
+      loc,
+      duration,
+      isEvolving,
+      isBleeding,
+      isItchy,
+      forceScan,
+      userEmail: currentUser ? currentUser.email : 'guest',
+      imageDataUrl: compressedDataUrl,
+    });
+
+    setResult(null);
+    setError(null);
+    setQueuedNotice(true);
+    return true;
+  };
+
   const submitDiagnostic = async (forceScan = false) => {
     if (!file) {
       const errs = {
@@ -272,8 +351,18 @@ export default function ScanTab({
 
     setLoading(true);
     setError(null);
+    setQueuedNotice(false);
     setQualityWarning(null);
     setCanForceScan(false);
+
+    if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      try {
+        await queueCurrentScanOffline(forceScan);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     const formData = new FormData();
     formData.append('image', file);
@@ -286,11 +375,14 @@ export default function ScanTab({
     formData.append('duration', duration);
     formData.append('force_scan', String(forceScan));
 
+    let serverResponded = false;
+
     try {
       const res = await fetch(`${API_BASE_URL}/predict`, {
         method: 'POST',
         body: formData,
       });
+      serverResponded = true;
 
       let data = null;
       try {
@@ -357,6 +449,10 @@ export default function ScanTab({
         resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 150);
     } catch (err) {
+      if (!serverResponded || !isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        await queueCurrentScanOffline(forceScan);
+        return;
+      }
       const genericErr = {
         en: 'Failed to establish a connection with Healora Engine.',
         si: 'Healora පද්ධතිය සමඟ සම්බන්ධතාව අසාර්ථක විය.',
@@ -400,6 +496,26 @@ export default function ScanTab({
     }
   };
 
+  const handleShareWhatsApp = () => {
+    if (!result?.prediction) return;
+    const url = buildWhatsAppReferralUrl({
+      diagnosis: result.prediction.diagnosis,
+      code: result.prediction.code,
+      riskLevel: result.prediction.risk_level,
+      confidence: result.prediction.confidence,
+      loc,
+      districtId: currentUser?.district || 'colombo',
+      isEvolving,
+      isBleeding,
+      isItchy,
+      duration,
+      dateStr: scanMeta?.timestamp || new Date().toLocaleDateString('en-CA'),
+      refId: scanMeta?.refId || patientId,
+      lang,
+    });
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
   const getInstructionIcon = (title) => {
     const lower = title.toLowerCase();
     if (lower.includes('surveillance') || lower.includes('monitor'))
@@ -421,6 +537,28 @@ export default function ScanTab({
 
   return (
     <div className="px-4 py-4 md:px-0 md:py-0 space-y-6">
+      {/* Offline Queue Saved Notice Banner */}
+      {queuedNotice && (
+        <div className="p-3.5 bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-2.5 text-xs">
+            <Clock className="w-4 h-4 text-amber-700 flex-shrink-0" />
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-950 text-[10px] font-extrabold">
+                {sUi.queuedBadge}
+              </span>
+              <span className="font-medium">{sUi.offlineQueuedConfirm}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQueuedNotice(false)}
+            className="p-1 text-amber-700 hover:bg-amber-100 rounded-lg cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Quality Warning Banner */}
       {qualityWarning && (
         <div className="p-4 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-2xl flex items-start justify-between gap-3 shadow-xs">
@@ -756,12 +894,21 @@ export default function ScanTab({
           <button
             type="submit"
             disabled={loading || !file}
-            className="w-full min-h-[50px] py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-2xl shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer text-sm"
+            className={`w-full min-h-[50px] py-3.5 text-white font-extrabold rounded-2xl shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer text-sm ${
+              !isOnline
+                ? 'bg-amber-600 hover:bg-amber-700'
+                : 'bg-blue-600 hover:bg-blue-700'
+            }`}
           >
             {loading ? (
               <>
                 <RefreshCw className="w-4 h-4 animate-spin text-white" />
                 {t.runningBtn}
+              </>
+            ) : !isOnline ? (
+              <>
+                <WifiOff className="w-4 h-4" />
+                {sUi.saveOfflineBtn}
               </>
             ) : (
               <>
@@ -770,6 +917,80 @@ export default function ScanTab({
               </>
             )}
           </button>
+
+          {/* Local Offline Rural Sync Queue */}
+          {offlineQueue.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-700" />
+                    {sUi.offlineQueueTitle} ({offlineQueue.length})
+                  </h3>
+                  <p className="text-[10px] text-amber-800 mt-0.5">{sUi.offlineQueueDesc}</p>
+                </div>
+                {isOnline && (
+                  <button
+                    type="button"
+                    onClick={() => onSyncOfflineQueue?.()}
+                    disabled={isSyncingQueue}
+                    className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-60 flex-shrink-0"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isSyncingQueue ? 'animate-spin' : ''}`} />
+                    {isSyncingQueue ? sUi.syncingBtn : sUi.syncNowBtn}
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                {offlineQueue.map((item) => {
+                  const locName =
+                    LOCALIZATIONS.find((l) => l.value === item.loc)?.[lang] || item.loc || 'Unknown';
+                  return (
+                    <div
+                      key={item.queueId}
+                      className="flex items-center gap-2.5 p-2 rounded-xl bg-white border border-amber-200/80"
+                    >
+                      {item.imageDataUrl && (
+                        <img
+                          src={item.imageDataUrl}
+                          alt="Queued lesion"
+                          className="w-10 h-10 rounded-lg object-cover border border-slate-200 flex-shrink-0"
+                        />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[9px] font-extrabold">
+                            <Clock className="w-2.5 h-2.5" />
+                            {sUi.queuedBadge}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400">
+                            {item.queueId}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-slate-700 truncate mt-0.5 capitalize">
+                          {locName} • {item.formattedTimestamp || item.date}
+                        </p>
+                        {item.syncError && (
+                          <p className="text-[10px] text-rose-600 font-medium truncate">
+                            {item.syncError}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveQueuedScan?.(item.queueId)}
+                        title="Remove queued scan"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer flex-shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </form>
       </div>
 
@@ -1058,19 +1279,30 @@ export default function ScanTab({
 
               {/* Action Buttons */}
               <div className="space-y-2 pt-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadPdf}
-                  disabled={isGeneratingPdf}
-                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-extrabold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
-                >
-                  {isGeneratingPdf ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <FileText className="w-4 h-4" />
-                  )}
-                  {sUi.downloadPdfBtn}
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={isGeneratingPdf}
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-extrabold text-white shadow-sm transition cursor-pointer disabled:opacity-60"
+                  >
+                    {isGeneratingPdf ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileText className="w-4 h-4" />
+                    )}
+                    {sUi.downloadPdfBtn}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleShareWhatsApp}
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-extrabold text-white shadow-sm transition cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    {sUi.whatsappShareBtn}
+                  </button>
+                </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -1162,14 +1394,27 @@ export default function ScanTab({
                 }}
                 className="w-full h-full object-cover"
               />
+              {/* Semi-transparent circular Lesion Alignment Target Ring (Crosshair) */}
               <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                <div className="w-44 h-44 border-2 border-dashed border-emerald-400/85 rounded-full animate-pulse" />
+                <div className="relative w-48 h-48 rounded-full border-2 border-white/80 bg-white/5 shadow-[0_0_0_9999px_rgba(15,23,42,0.28)] flex items-center justify-center">
+                  {/* Inner alignment ring */}
+                  <div className="w-36 h-36 rounded-full border border-dashed border-emerald-300/80" />
+                  {/* Crosshair hairlines (Top, Bottom, Left, Right) */}
+                  <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-0.5 h-5 bg-white/85 rounded-full" />
+                  <span className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 w-0.5 h-5 bg-white/85 rounded-full" />
+                  <span className="absolute -left-2.5 top-1/2 -translate-y-1/2 h-0.5 w-5 bg-white/85 rounded-full" />
+                  <span className="absolute -right-2.5 top-1/2 -translate-y-1/2 h-0.5 w-5 bg-white/85 rounded-full" />
+                  {/* Center precision reticle */}
+                  <span className="absolute w-2.5 h-2.5 rounded-full border border-emerald-300/90 bg-emerald-400/30" />
+                </div>
+              </div>
+              {/* Compact Trilingual Framing Tip right below the ring */}
+              <div className="absolute bottom-3 inset-x-3 pointer-events-none flex justify-center">
+                <div className="px-3 py-1.5 rounded-full bg-slate-900/75 backdrop-blur-xs border border-white/20 text-[11px] font-semibold text-white text-center shadow-md">
+                  {sUi.viewfinderHint}
+                </div>
               </div>
             </div>
-
-            <p className="text-[11px] text-slate-500 text-center">
-              {sUi.viewfinderHint}
-            </p>
 
             <div className="flex gap-2.5">
               <button

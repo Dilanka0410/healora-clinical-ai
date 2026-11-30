@@ -520,7 +520,7 @@ export function getLocalizedRole(role = 'Patient', lang = 'en') {
   }[lang] || role;
 }
 
-export function createThumbnailDataUrl(src, maxDim = 180) {
+export function createThumbnailDataUrl(src, maxDim = 180, quality = 0.72) {
   return new Promise((resolve) => {
     if (!src) return resolve(null);
     const img = new Image();
@@ -537,7 +537,7 @@ export function createThumbnailDataUrl(src, maxDim = 180) {
         canvas.height = Math.max(1, Math.round(h * scale));
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.72));
+        resolve(canvas.toDataURL('image/jpeg', quality));
       } catch {
         resolve(null);
       }
@@ -545,4 +545,76 @@ export function createThumbnailDataUrl(src, maxDim = 180) {
     img.onerror = () => resolve(null);
     img.src = src;
   });
+}
+
+export function dataUrlToFile(dataUrl, filename = 'offline_scan.jpg') {
+  if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.includes(',')) return null;
+  const [header, base64Data] = dataUrl.split(',');
+  const mimeMatch = header.match(/data:([^;]+);base64/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binary = atob(base64Data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], filename, { type: mime });
+}
+
+export function buildWhatsAppReferralUrl({
+  diagnosis,
+  code,
+  riskLevel,
+  confidence,
+  loc,
+  districtId = 'colombo',
+  isEvolving = false,
+  isBleeding = false,
+  isItchy = false,
+  duration = '',
+  dateStr = '',
+  refId = '',
+  lang = 'en',
+}) {
+  const districtObj = SRI_LANKA_DISTRICTS.find((d) => d.id === districtId);
+  const districtName = districtObj
+    ? lang === 'en'
+      ? districtObj.en
+      : `${districtObj[lang] || districtObj.en} (${districtObj.en})`
+    : districtId || 'Colombo';
+
+  const locObj = LOCALIZATIONS.find((l) => l.value === loc);
+  const siteName = locObj
+    ? lang === 'en'
+      ? locObj.en
+      : `${locObj[lang] || locObj.en} (${locObj.en})`
+    : loc || 'Unspecified';
+
+  const riskMeta = getRiskMeta(riskLevel || '', lang);
+  const localizedDiagnosis = getLocalizedDisease(code, diagnosis || 'Skin Lesion Assessment', lang);
+
+  const abcdeFlags = [
+    isEvolving ? 'Evolving' : null,
+    isBleeding ? 'Bleeding/Oozing' : null,
+    isItchy ? 'Itchy/Painful' : null,
+  ].filter(Boolean);
+
+  const flagText = abcdeFlags.length > 0 ? abcdeFlags.join(', ') : 'None reported';
+  const durationText = duration ? ` (${duration})` : '';
+  const safeConfidence = confidence !== undefined && confidence !== null ? `${confidence}%` : 'N/A';
+
+  const lines = [
+    '*Healora PRO — Clinical Triage Summary*',
+    refId ? `Ref ID: ${refId}` : null,
+    `Date: ${dateStr || new Date().toLocaleDateString('en-CA')}`,
+    `Patient District: ${districtName}`,
+    `Anatomical Site: ${siteName}`,
+    `AI Risk Tier: ${riskMeta.shortLabel} (${riskLevel || 'Unclassified'})`,
+    `Top Condition: ${localizedDiagnosis}${code ? ` [${code}]` : ''}`,
+    `AI Confidence: ${safeConfidence}`,
+    `ABCDE Flags: ${flagText}${durationText}`,
+    '',
+    '_Note: Privacy-safe AI triage summary (no patient PII). Histopathological biopsy / dermatologist review required for definitive diagnosis._',
+  ].filter((line) => line !== null);
+
+  return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
 }

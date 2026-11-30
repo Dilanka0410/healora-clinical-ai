@@ -13,12 +13,17 @@ import {
   ClipboardCheck,
   Play,
   LogOut,
+  WifiOff,
+  CheckCircle2,
 } from 'lucide-react';
 import {
+  API_BASE_URL,
   LOGO_URL,
   DEMO_VIDEO_EMBED_URL,
   modalT,
   getLocalizedRole,
+  createThumbnailDataUrl,
+  dataUrlToFile,
 } from './data/clinicalData';
 import OnboardingScreen from './components/OnboardingScreen';
 import LoginPage from './components/LoginPage';
@@ -33,8 +38,30 @@ import ClinicalChatbot from './ClinicalChatbot';
 const SESSION_KEY = 'healora_session';
 const ONBOARDING_KEY = 'healora_onboarding_done';
 const HISTORY_KEY = 'healora_patient_history';
+const OFFLINE_QUEUE_KEY = 'healora_offline_queue';
 const LANG_KEY = 'healora_lang';
 const ZERO_RETENTION_KEY = 'healora_zero_retention';
+
+const OFFLINE_STATUS_COPY = {
+  en: {
+    offlinePill: 'Offline Mode — Scans will save locally & sync automatically',
+    syncingPill: 'Back online — Syncing queued rural scans...',
+    syncedPill: (count) => `Synced ${count} offline scan${count > 1 ? 's' : ''} to Healora Engine`,
+    queuedSuffix: 'Queued for Sync',
+  },
+  si: {
+    offlinePill: 'නොබැඳි ප්‍රකාරය (Offline) — ස්කෑන් දේශීයව සුරැකී ස්වයංක්‍රීයව සමමුහුර්ත වේ',
+    syncingPill: 'අන්තර්ජාලය සම්බන්ධ විය — සුරැකි ස්කෑන් සමමුහුර්ත වෙමින් පවතී...',
+    syncedPill: (count) => `නොබැඳි ස්කෑන් ${count}ක් Healora පද්ධතියට සාර්ථකව සමමුහුර්ත විය`,
+    queuedSuffix: 'සමමුහුර්ත කිරීමට පෝලිම්ගතයි',
+  },
+  ta: {
+    offlinePill: 'ஆஃப்லைன் நிலை — பரிசோதனைகள் உள்ளூரில் சேமிக்கப்பட்டு தானாக ஒத்திசைக்கப்படும்',
+    syncingPill: 'இணையம் இணைக்கப்பட்டது — சேமித்த பரிசோதனைகள் ஒத்திசைக்கப்படுகின்றன...',
+    syncedPill: (count) => `${count} ஆஃப்லைன் பரிசோதனை${count > 1 ? 'கள்' : ''} வெற்றிகரமாக ஒத்திசைக்கப்பட்டன`,
+    queuedSuffix: 'ஒத்திசைவுக்கு வரிசையில் உள்ளது',
+  },
+};
 
 const APP_PAGES = ['home', 'scan', 'history', 'clinics', 'profile'];
 const PUBLIC_PAGES = ['login', 'register'];
@@ -117,6 +144,27 @@ export default function App() {
   const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
   const [isAnalyzingCustomScan, setIsAnalyzingCustomScan] = useState(false);
   const compareFileInputRef = useRef(null);
+
+  // Offline-first rural queue & connectivity states
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [offlineQueue, setOfflineQueue] = useState(() => {
+    try {
+      const saved = localStorage.getItem(OFFLINE_QUEUE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isSyncingQueue, setIsSyncingQueue] = useState(false);
+  const [syncSuccessCount, setSyncSuccessCount] = useState(0);
+  const offlineQueueRef = useRef(offlineQueue);
+  const isSyncingRef = useRef(false);
+
+  useEffect(() => {
+    offlineQueueRef.current = offlineQueue;
+  }, [offlineQueue]);
 
   useEffect(() => {
     localStorage.setItem(LANG_KEY, lang);
@@ -206,6 +254,172 @@ export default function App() {
       return updated;
     });
   };
+
+  const persistOfflineQueue = (items) => {
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(items));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const handleQueueOfflineScan = (queuedItem) => {
+    setOfflineQueue((prev) => {
+      const updated = [queuedItem, ...prev].slice(0, 15);
+      persistOfflineQueue(updated);
+      return updated;
+    });
+  };
+
+  const handleRemoveQueuedScan = (queueId) => {
+    setOfflineQueue((prev) => {
+      const updated = prev.filter((item) => item.queueId !== queueId);
+      persistOfflineQueue(updated);
+      return updated;
+    });
+  };
+
+  const syncOfflineQueue = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const pending = offlineQueueRef.current.filter((item) => !item.syncError);
+    if (isSyncingRef.current || pending.length === 0) return;
+
+    isSyncingRef.current = true;
+    setIsSyncingQueue(true);
+    let syncedCount = 0;
+
+    try {
+      for (const item of pending) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+
+        const imageFile = dataUrlToFile(item.imageDataUrl, `offline_${item.queueId}.jpg`);
+        if (!imageFile) {
+          handleRemoveQueuedScan(item.queueId);
+          continue;
+        }
+
+        const formData = new FormData();
+        formData.append('image', imageFile);
+        formData.append('age', item.age ?? 45);
+        formData.append('sex', item.sex || 'unknown');
+        formData.append('localization', item.loc || 'unknown');
+        formData.append('is_evolving', String(Boolean(item.isEvolving)));
+        formData.append('is_bleeding', String(Boolean(item.isBleeding)));
+        formData.append('is_itchy', String(Boolean(item.isItchy)));
+        formData.append('duration', item.duration || 'Less than 1 month');
+        formData.append('force_scan', String(Boolean(item.forceScan)));
+
+        try {
+          const res = await fetch(`${API_BASE_URL}/predict`, {
+            method: 'POST',
+            body: formData,
+          });
+
+          let data = null;
+          try {
+            data = await res.json();
+          } catch {
+            data = null;
+          }
+
+          if (!res.ok) {
+            if (res.status === 400) {
+              const detail = data?.detail || data?.error || 'Image validation failed during sync.';
+              setOfflineQueue((prev) => {
+                const updated = prev.map((entry) =>
+                  entry.queueId === item.queueId ? { ...entry, syncError: detail } : entry
+                );
+                persistOfflineQueue(updated);
+                return updated;
+              });
+              continue;
+            }
+            // Server 5xx error: keep in queue and retry on next sync
+            break;
+          }
+
+          const now = new Date();
+          const scanTimestamp = now.toLocaleString();
+          const uniqueRefId = `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(
+            1000 + Math.random() * 9000
+          )}`;
+          const persistentThumb = await createThumbnailDataUrl(item.imageDataUrl, 180);
+
+          const newEntry = {
+            id: item.patientId || `PAT-OFF-${item.queueId.slice(-4)}`,
+            refId: uniqueRefId,
+            date: item.date || now.toLocaleDateString('en-CA'),
+            formattedTimestamp: item.formattedTimestamp || scanTimestamp,
+            timestamp: Date.now(),
+            age: item.age ?? 45,
+            sex: item.sex || 'unknown',
+            loc: item.loc || 'unknown',
+            duration: item.duration || 'Less than 1 month',
+            symptoms: {
+              isEvolving: Boolean(item.isEvolving),
+              isBleeding: Boolean(item.isBleeding),
+              isItchy: Boolean(item.isItchy),
+            },
+            userEmail: item.userEmail || 'guest',
+            diagnosis: data.prediction.diagnosis,
+            code: data.prediction.code,
+            confidence: data.prediction.confidence,
+            risk: data.prediction.risk_level,
+            symptomEscalated: Boolean(data.prediction.symptom_escalated),
+            clinicalRedFlags: data.clinical_red_flags || [],
+            classProbabilities: data.class_probabilities || [],
+            imagePreview: persistentThumb || item.imageDataUrl,
+            syncedFromOffline: true,
+          };
+
+          handleSaveHistoryEntry(newEntry);
+          handleRemoveQueuedScan(item.queueId);
+          syncedCount += 1;
+        } catch {
+          // Network/backend unreachable: keep queued and stop until next online event
+          break;
+        }
+      }
+    } finally {
+      isSyncingRef.current = false;
+      setIsSyncingQueue(false);
+      if (syncedCount > 0) {
+        setSyncSuccessCount(syncedCount);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      syncOfflineQueue();
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    const initialSyncTimer = setTimeout(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine && offlineQueueRef.current.length > 0) {
+        syncOfflineQueue();
+      }
+    }, 300);
+
+    return () => {
+      clearTimeout(initialSyncTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!syncSuccessCount) return;
+    const timer = setTimeout(() => setSyncSuccessCount(0), 5000);
+    return () => clearTimeout(timer);
+  }, [syncSuccessCount]);
 
   const handleClearHistory = () => {
     const isStaff = /Doctor|Nurse|Healthcare Worker|PHM|Dermatologist/i.test(currentUser?.role || '');
@@ -564,6 +778,46 @@ export default function App() {
 
             {/* Main Content Area: full-bleed mobile w/ pb-20, max-w-7xl desktop executive layout */}
             <main className="flex-1 w-full pb-20 md:pb-12 md:max-w-7xl md:mx-auto md:px-6 md:py-6">
+              {/* Subtle Offline-First Connectivity Status Pill (only shown when offline or syncing) */}
+              {(!isOnline || isSyncingQueue || syncSuccessCount > 0) && (() => {
+                const offlineCopy = OFFLINE_STATUS_COPY[lang] || OFFLINE_STATUS_COPY.en;
+                return (
+                  <div className="px-4 pt-3 md:px-0 md:pt-0 md:mb-4 flex justify-center md:justify-start">
+                    {!isOnline ? (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="inline-flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold shadow-2xs"
+                      >
+                        <WifiOff className="w-3.5 h-3.5 text-amber-600 flex-shrink-0" />
+                        <span>{offlineCopy.offlinePill}</span>
+                        {offlineQueue.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-950 text-[10px] font-bold">
+                            {offlineQueue.length} {offlineCopy.queuedSuffix}
+                          </span>
+                        )}
+                      </div>
+                    ) : isSyncingQueue ? (
+                      <div
+                        role="status"
+                        className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-semibold shadow-2xs"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin flex-shrink-0" />
+                        <span>{offlineCopy.syncingPill}</span>
+                      </div>
+                    ) : (
+                      <div
+                        role="status"
+                        className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold shadow-2xs"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                        <span>{offlineCopy.syncedPill(syncSuccessCount)}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {route === 'home' && (
                 <HomeTab
                   lang={lang}
@@ -589,6 +843,12 @@ export default function App() {
                   clinicianStatus={clinicianStatus}
                   clinicianNotes={clinicianNotes}
                   clinicianReviewer={clinicianReviewer}
+                  isOnline={isOnline}
+                  offlineQueue={offlineQueue}
+                  isSyncingQueue={isSyncingQueue}
+                  onQueueOfflineScan={handleQueueOfflineScan}
+                  onRemoveQueuedScan={handleRemoveQueuedScan}
+                  onSyncOfflineQueue={syncOfflineQueue}
                 />
               )}
 
@@ -597,6 +857,7 @@ export default function App() {
                   lang={lang}
                   currentUser={currentUser}
                   scans={visibleHistory}
+                  offlineQueue={offlineQueue}
                   onClearHistory={handleClearHistory}
                   onStartScan={() => navigateTo('scan')}
                 />

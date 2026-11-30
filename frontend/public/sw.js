@@ -1,5 +1,5 @@
 // Healora PRO Lightweight Offline-Shell Service Worker
-const CACHE_NAME = 'healora-pro-shell-v1';
+const CACHE_NAME = 'healora-pro-shell-v2';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -42,7 +42,10 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/node_modules/') ||
     url.pathname.startsWith('/predict') ||
-    url.pathname.startsWith('/chat')
+    url.pathname.startsWith('/chat') ||
+    url.pathname.startsWith('/tts') ||
+    url.pathname.startsWith('/send-otp') ||
+    url.pathname.startsWith('/verify-otp')
   ) {
     return;
   }

@@ -69,18 +69,18 @@ export default function WelcomeScreen({
   };
 
   return (
-    <div className="min-h-screen w-full bg-white text-slate-900 flex flex-col lg:grid lg:grid-cols-2">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full bg-white text-slate-900 flex flex-col lg:grid lg:grid-cols-2">
       {/* Mobile View (< lg): Clean Top Rounded Hero Image Banner (No Text Over Face) */}
       <div className="lg:hidden w-full bg-white flex-shrink-0">
         <img
           src={HERO_IMG}
           alt="Healora PRO Clinical Dermatology"
-          className="h-56 sm:h-64 w-full object-cover object-[center_20%] rounded-b-3xl shadow-sm"
+          className="h-52 sm:h-60 w-full object-cover object-[center_20%] rounded-b-3xl shadow-sm"
         />
       </div>
 
       {/* Left Column: Clean Pure White Brand & Action Panel */}
-      <div className="bg-white flex-1 flex flex-col justify-between p-6 sm:p-10 lg:p-16 gap-8">
+      <div className="bg-white flex-1 flex flex-col justify-between h-full p-5 sm:p-8 lg:px-12 lg:py-7 gap-4 lg:gap-5">
         {/* Top Bar: Healora PRO Brand + Language Switcher */}
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -131,28 +131,28 @@ export default function WelcomeScreen({
         </header>
 
         {/* Center Hero Copy & Primary CTAs (Zero Image Overlap) */}
-        <main className="my-auto max-w-xl space-y-6 py-2">
-          <div className="space-y-4">
+        <main className="my-auto max-w-xl space-y-4 lg:space-y-5 py-1">
+          <div>
             <span className="inline-block bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-1 rounded-full tracking-wide">
               {c.clinicalBadge}
             </span>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-slate-900 tracking-tight leading-tight">
+            <h1 className="mt-3 text-3xl sm:text-4xl xl:text-[42px] font-extrabold text-slate-900 tracking-tight leading-[1.12]">
               {c.headlineLead}{' '}
               <span className="text-blue-600">{c.headlineAccent}</span>
             </h1>
 
-            <p className="text-slate-600 text-base sm:text-lg mt-4 leading-relaxed">
+            <p className="text-slate-600 text-sm sm:text-base lg:text-[17px] mt-3 leading-relaxed">
               {c.subtitle}
             </p>
           </div>
 
-          <div className="space-y-4 pt-1">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <button
                 type="button"
                 onClick={onGetStarted}
-                className="w-full sm:w-auto px-10 py-4 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white text-sm sm:text-base font-semibold shadow-lg shadow-blue-600/25 transition cursor-pointer"
+                className="w-full sm:w-auto px-10 py-3.5 rounded-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white text-sm sm:text-base font-semibold shadow-lg shadow-blue-600/25 transition cursor-pointer"
               >
                 {c.getStarted}
               </button>
@@ -172,7 +172,7 @@ export default function WelcomeScreen({
         </main>
 
         {/* Bottom Demo & Evaluator Action Pills */}
-        <footer className="flex flex-wrap items-center gap-3 pt-4 border-t border-slate-100">
+        <footer className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
           <button
             type="button"
             onClick={handleOpenDemoVideo}
@@ -196,15 +196,15 @@ export default function WelcomeScreen({
       </div>
 
       {/* Right Column (Desktop >= lg): Crystal-Clear Unobstructed Visual Showcase */}
-      <div className="relative hidden lg:block bg-slate-100 overflow-hidden">
+      <div className="relative hidden lg:block h-full bg-slate-100 overflow-hidden">
         <img
           src={HERO_IMG}
           alt="Healora PRO Clinician & Patient Care"
-          className="object-cover object-center w-full h-full"
+          className="w-full h-full object-cover object-[center_25%]"
         />
 
         {/* Single Tasteful Floating Glassmorphic Trust Card at Bottom-Left */}
-        <div className="absolute bottom-8 left-8 z-10 backdrop-blur-md bg-white/90 rounded-2xl p-4 shadow-xl max-w-sm border border-white/70 space-y-1.5">
+        <div className="absolute bottom-6 left-6 z-10 backdrop-blur-md bg-white/90 rounded-2xl p-4 shadow-xl max-w-sm border border-white/70 space-y-1.5">
           <div className="flex items-center gap-2">
             <span className="w-7 h-7 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
               <ShieldCheck className="w-4 h-4" />

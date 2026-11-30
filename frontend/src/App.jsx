@@ -25,9 +25,11 @@ import {
   createThumbnailDataUrl,
   dataUrlToFile,
 } from './data/clinicalData';
-import OnboardingScreen from './components/OnboardingScreen';
+import WelcomeScreen from './components/WelcomeScreen';
+import SignUpScreen from './components/SignUpScreen';
+import VerifyScreen from './components/VerifyScreen';
+import PostVerifyWelcome from './components/PostVerifyWelcome';
 import LoginPage from './components/LoginPage';
-import RegisterPage from './components/RegisterPage';
 import HomeTab from './components/HomeTab';
 import ScanTab from './components/ScanTab';
 import HistoryTab from './components/HistoryTab';
@@ -64,8 +66,9 @@ const OFFLINE_STATUS_COPY = {
 };
 
 const APP_PAGES = ['home', 'scan', 'history', 'clinics', 'profile'];
-const PUBLIC_PAGES = ['login', 'register'];
+const PUBLIC_PAGES = ['welcome', 'login', 'signup', 'register', 'verify'];
 const ALL_PAGES = [...PUBLIC_PAGES, ...APP_PAGES, 'onboarding'];
+const USERS_STORAGE_KEY = 'healora_registered_users';
 
 function getHashRoute() {
   if (typeof window === 'undefined') return null;
@@ -105,8 +108,13 @@ export default function App() {
         ? initialHash
         : 'home';
     }
-    return initialHash === 'register' ? 'register' : 'login';
+    if (initialHash === 'login') return 'login';
+    if (initialHash === 'signup' || initialHash === 'register') return 'signup';
+    return 'welcome';
   });
+
+  const [pendingSignup, setPendingSignup] = useState(null);
+  const [otpState, setOtpState] = useState(null);
 
   const [historyList, setHistoryList] = useState(() => {
     try {
@@ -186,7 +194,10 @@ export default function App() {
     const onHashChange = () => {
       const next = getHashRoute();
       if (!currentUser) {
-        setRoute(next === 'register' ? 'register' : 'login');
+        if (next === 'login') setRoute('login');
+        else if (next === 'signup' || next === 'register') setRoute('signup');
+        else if (next === 'verify' && pendingSignup) setRoute('verify');
+        else setRoute('welcome');
       } else if (next && (APP_PAGES.includes(next) || next === 'onboarding')) {
         setRoute(next);
       } else {
@@ -195,7 +206,7 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [currentUser]);
+  }, [currentUser, pendingSignup]);
 
   const navigateTo = (nextRoute) => {
     setRoute(nextRoute);
@@ -208,7 +219,7 @@ export default function App() {
 
   const handleOnboardingComplete = () => {
     localStorage.setItem(ONBOARDING_KEY, 'true');
-    navigateTo(currentUser ? 'home' : 'login');
+    navigateTo(currentUser ? 'home' : 'welcome');
   };
 
   const handleAuthenticated = (user) => {
@@ -217,13 +228,48 @@ export default function App() {
     navigateTo('home');
   };
 
+  const handleOtpSent = ({ pendingUser, simulated, demoOtp, usedLocalFallback }) => {
+    setPendingSignup(pendingUser);
+    setOtpState({ simulated, demoOtp, usedLocalFallback });
+    navigateTo('verify');
+  };
+
+  const handleVerifiedAccount = (verifiedUser) => {
+    if (!verifiedUser) return;
+    let existingUsers = [];
+    try {
+      existingUsers = JSON.parse(localStorage.getItem(USERS_STORAGE_KEY) || '[]');
+      if (!Array.isArray(existingUsers)) existingUsers = [];
+    } catch {
+      existingUsers = [];
+    }
+    const filtered = existingUsers.filter(
+      (u) => (u.email || '').toLowerCase() !== (verifiedUser.email || '').toLowerCase()
+    );
+    localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify([verifiedUser, ...filtered]));
+
+    const sessionUser = {
+      name: verifiedUser.name,
+      role: verifiedUser.role || 'Patient',
+      district: verifiedUser.district || 'colombo',
+      email: verifiedUser.email,
+    };
+    setCurrentUser(sessionUser);
+    localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser));
+    setPendingSignup(null);
+    setOtpState(null);
+    navigateTo('onboarding');
+  };
+
   const handleLogout = () => {
     setCurrentUser(null);
     localStorage.removeItem(SESSION_KEY);
+    setPendingSignup(null);
+    setOtpState(null);
     setResult(null);
     setPreview(null);
     setIsChatOpen(false);
-    navigateTo('login');
+    navigateTo('welcome');
   };
 
   const handleUpdateDistrict = (districtId) => {
@@ -591,32 +637,74 @@ export default function App() {
   const isAuthenticatedApp = Boolean(currentUser) && APP_PAGES.includes(route);
 
   return (
-    <div className="w-full min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-teal-50/30 relative flex flex-col overflow-x-hidden">
+    <div className="w-full min-h-screen bg-slate-50 text-slate-900 relative flex flex-col overflow-x-hidden">
+        {/* Screen 4: Post-Verification "Welcome to Healora PRO" Intro Screen */}
         {route === 'onboarding' && (
-          <OnboardingScreen
+          <PostVerifyWelcome
             lang={lang}
             onChangeLang={setLang}
             onComplete={handleOnboardingComplete}
           />
         )}
 
-        {(!currentUser || route === 'login') && route !== 'register' && route !== 'onboarding' && (
+        {/* Screen 1: Full-Bleed Visual Welcome Screen (Initial Screen when logged out) */}
+        {!currentUser && route === 'welcome' && (
+          <WelcomeScreen
+            lang={lang}
+            onChangeLang={setLang}
+            onGetStarted={() => navigateTo('signup')}
+            onSignIn={() => navigateTo('login')}
+          />
+        )}
+
+        {/* Clean White Sign-In View */}
+        {!currentUser && route === 'login' && (
           <LoginPage
             lang={lang}
             onChangeLang={setLang}
+            onBack={() => navigateTo('welcome')}
             onAuthenticated={handleAuthenticated}
-            onGoToRegister={() => navigateTo('register')}
+            onGoToRegister={() => navigateTo('signup')}
             onOpenVideo={() => setShowVideoModal(true)}
           />
         )}
 
-        {!currentUser && route === 'register' && (
-          <RegisterPage
+        {/* Screen 2: Clean White Sign-Up Screen */}
+        {!currentUser && (route === 'signup' || route === 'register') && (
+          <SignUpScreen
             lang={lang}
             onChangeLang={setLang}
-            onAuthenticated={handleAuthenticated}
-            onBackToLogin={() => navigateTo('login')}
+            initialValues={pendingSignup}
+            onBack={() => navigateTo('welcome')}
+            onOtpSent={handleOtpSent}
           />
+        )}
+
+        {/* Screen 3: Dedicated Verify Email / OTP Screen */}
+        {!currentUser && route === 'verify' && (
+          pendingSignup ? (
+            <VerifyScreen
+              lang={lang}
+              onChangeLang={setLang}
+              pendingUser={pendingSignup}
+              otpState={otpState}
+              onUpdateOtpState={setOtpState}
+              onEditContact={() => navigateTo('signup')}
+              onVerified={handleVerifiedAccount}
+              onSignOut={() => {
+                setPendingSignup(null);
+                setOtpState(null);
+                navigateTo('welcome');
+              }}
+            />
+          ) : (
+            <WelcomeScreen
+              lang={lang}
+              onChangeLang={setLang}
+              onGetStarted={() => navigateTo('signup')}
+              onSignIn={() => navigateTo('login')}
+            />
+          )
         )}
 
         {isAuthenticatedApp && (

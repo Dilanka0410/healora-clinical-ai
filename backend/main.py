@@ -1,7 +1,11 @@
 import io
 import os
 import re
+import time
+import secrets
+import smtplib
 import asyncio
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional, List
 import cv2
@@ -832,3 +836,100 @@ async def text_to_speech(req: TTSRequest):
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {e}")
+
+
+# ----------------- Account Verification OTP Endpoints -----------------
+OTP_EXPIRY_SECONDS = 600
+OTP_STORE: dict[str, dict] = {}
+
+
+class SendOTPRequest(BaseModel):
+    contact: str
+    name: Optional[str] = ""
+    lang: Optional[str] = "en"
+
+
+class VerifyOTPRequest(BaseModel):
+    contact: str
+    otp: str
+
+
+def _send_email_otp(recipient: str, code: str, user_name: str = "") -> bool:
+    smtp_host = os.getenv("SMTP_HOST", "").strip()
+    smtp_port = int(os.getenv("SMTP_PORT", "587") or 587)
+    smtp_user = os.getenv("SMTP_USER", "").strip()
+    smtp_pass = os.getenv("SMTP_PASS", "").strip()
+    smtp_from = os.getenv("SMTP_FROM", smtp_user).strip()
+
+    if not (smtp_host and smtp_user and smtp_pass and "@" in recipient):
+        return False
+
+    msg = EmailMessage()
+    msg["Subject"] = "Healora PRO — Your 6-Digit Verification Code"
+    msg["From"] = smtp_from
+    msg["To"] = recipient
+    greeting = f"Hello {user_name}," if user_name else "Hello,"
+    msg.set_content(
+        f"{greeting}\n\n"
+        f"Your Healora PRO 6-digit verification code is: {code}\n\n"
+        f"This code expires in 10 minutes.\n"
+        f"— Healora PRO Clinical AI Dermatology"
+    )
+
+    with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
+        server.starttls()
+        server.login(smtp_user, smtp_pass)
+        server.send_message(msg)
+    return True
+
+
+@app.post("/send-otp")
+async def send_otp(req: SendOTPRequest):
+    contact = (req.contact or "").strip()
+    if not contact:
+        raise HTTPException(status_code=400, detail="Email or mobile number is required.")
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    key = contact.lower()
+    OTP_STORE[key] = {
+        "code": code,
+        "expires_at": time.time() + OTP_EXPIRY_SECONDS,
+    }
+
+    sent_via_smtp = False
+    try:
+        sent_via_smtp = await asyncio.to_thread(_send_email_otp, contact, code, req.name or "")
+    except Exception as e:
+        print(f"⚠️ SMTP OTP delivery failed, falling back to simulated OTP: {e}")
+        sent_via_smtp = False
+
+    return {
+        "sent": True,
+        "simulated": not sent_via_smtp,
+        "demo_otp": None if sent_via_smtp else code,
+        "contact": contact,
+        "expires_in": OTP_EXPIRY_SECONDS,
+    }
+
+
+@app.post("/verify-otp")
+async def verify_otp(req: VerifyOTPRequest):
+    contact = (req.contact or "").strip()
+    otp = re.sub(r"\D", "", (req.otp or "").strip())
+    if not contact or len(otp) != 6:
+        raise HTTPException(status_code=400, detail="Please enter a valid 6-digit verification code.")
+
+    key = contact.lower()
+    record = OTP_STORE.get(key)
+    if not record:
+        raise HTTPException(status_code=400, detail="No verification code found. Please request a new code.")
+
+    if time.time() > record["expires_at"]:
+        OTP_STORE.pop(key, None)
+        raise HTTPException(status_code=400, detail="Verification code expired. Please tap Resend code.")
+
+    if not secrets.compare_digest(record["code"], otp):
+        raise HTTPException(status_code=400, detail="Invalid verification code. Please check and try again.")
+
+    OTP_STORE.pop(key, None)
+    return {"verified": True, "contact": contact}

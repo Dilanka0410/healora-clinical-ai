@@ -1,9 +1,22 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: light only;
+}
+
 @layer base {
   html,
   body {
+    color-scheme: light only;
+    background-color: #f8fafc;
+    color: #0f172a;
     font-family: 'Plus Jakarta Sans', 'Noto Sans Sinhala', 'Noto Sans Tamil', system-ui, -apple-system, sans-serif;
+  }
+
+  input,
+  select,
+  textarea {
+    color-scheme: light;
   }
 }
 

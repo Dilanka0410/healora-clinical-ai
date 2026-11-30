@@ -65,60 +65,66 @@ export default function WelcomeScreen({
         className="absolute inset-0 w-full h-full object-cover object-[center_35%]"
       />
 
-      {/* Soft Top White Scrim */}
-      <header className="relative z-10 w-full bg-gradient-to-b from-white/95 via-white/85 to-transparent pt-5 pb-12 px-5 sm:px-8">
-        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <img
-              src={LOGO_URL}
-              alt="Healora PRO"
-              className="w-10 h-10 rounded-2xl object-cover ring-2 ring-blue-100 shadow-sm"
-            />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-lg font-extrabold tracking-tight text-slate-900">
-                  Healora
-                </span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-blue-600 text-white font-bold tracking-wide">
-                  PRO
-                </span>
-              </div>
-              <p className="text-[11px] font-semibold text-blue-700 leading-tight">
-                {c.tagline}
-              </p>
+      {/* Soft Top White Scrim + Prominent Centered Hero Brand Header */}
+      <header className="relative z-10 w-full bg-gradient-to-b from-white/95 via-white/80 to-transparent pt-4 pb-14 px-5 sm:px-8">
+        <div className="max-w-5xl mx-auto flex flex-col gap-4">
+          {/* Top-Right Language Switcher Pill */}
+          <div className="flex justify-end">
+            <div
+              role="group"
+              aria-label="Language Selector"
+              className="flex items-center gap-1 bg-white/95 border border-slate-200 rounded-full p-1 shadow-xs"
+            >
+              {[
+                { code: 'en', label: 'EN' },
+                { code: 'si', label: 'සිංහල' },
+                { code: 'ta', label: 'தமிழ்' },
+              ].map((item) => (
+                <button
+                  key={item.code}
+                  type="button"
+                  onClick={() => onChangeLang?.(item.code)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    lang === item.code
+                      ? 'bg-blue-600 text-white shadow-xs font-bold'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div
-            role="group"
-            aria-label="Language Selector"
-            className="flex items-center gap-1 bg-white/95 border border-slate-200 rounded-full p-1 shadow-xs"
-          >
-            {[
-              { code: 'en', label: 'EN' },
-              { code: 'si', label: 'සිංහල' },
-              { code: 'ta', label: 'தமிழ்' },
-            ].map((item) => (
-              <button
-                key={item.code}
-                type="button"
-                onClick={() => onChangeLang?.(item.code)}
-                className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
-                  lang === item.code
-                    ? 'bg-blue-600 text-white shadow-xs font-bold'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          {/* Centered Flagship Healora PRO Brand Identity */}
+          <div className="flex flex-col items-center text-center space-y-2 pt-1">
+            <div className="rounded-full bg-white/75 backdrop-blur-xs p-1 shadow-lg ring-4 ring-white/80">
+              <img
+                src={LOGO_URL}
+                alt="Healora PRO"
+                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover"
+              />
+            </div>
+
+            <div className="flex items-center justify-center gap-2 pt-0.5">
+              <span className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
+                Healora
+              </span>
+              <span className="text-sm px-2.5 py-0.5 rounded-lg bg-blue-600 text-white font-extrabold tracking-wide shadow-xs">
+                PRO
+              </span>
+            </div>
+
+            <p className="text-sm sm:text-base font-medium text-slate-600">
+              {c.tagline}
+            </p>
           </div>
         </div>
       </header>
 
-      {/* Smooth Dark Bottom Scrim for High-Contrast White Typography */}
-      <div className="relative z-10 w-full bg-gradient-to-t from-slate-950/92 via-slate-900/70 to-transparent pt-28 pb-9 px-6">
-        <div className="max-w-md mx-auto w-full space-y-5 text-center sm:text-left">
+      {/* Lower-45% Dark Gradient Overlay with Headline & CTAs Cleanly in the Bottom Third */}
+      <div className="relative z-10 w-full min-h-[45vh] flex flex-col justify-end bg-gradient-to-t from-slate-950/90 via-slate-900/65 to-transparent pt-28 sm:pt-36 pb-8 px-6">
+        <div className="max-w-md mx-auto w-full space-y-4 text-center sm:text-left">
           <div className="space-y-2">
             <h1 className="text-3xl sm:text-4xl font-semibold text-white tracking-tight leading-[1.15]">
               {c.headlineLead}{' '}

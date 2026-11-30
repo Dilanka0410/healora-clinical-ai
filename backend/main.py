@@ -11,9 +11,14 @@ from PIL import Image
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, UploadFile, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from openai import OpenAI
+
+try:
+    from gtts import gTTS
+except ImportError:
+    gTTS = None
 
 try:
     import keras
@@ -773,3 +778,57 @@ async def clinical_chat(req: ChatRequest):
             f"(Error: {last_error})"
         )
     }
+
+
+TTS_LANG_MAP = {
+    "si": "si",
+    "ta": "ta",
+    "en": "en",
+}
+
+
+class TTSRequest(BaseModel):
+    text: str
+    lang: str = "en"
+
+
+def clean_tts_text(raw_text: str) -> str:
+    text = raw_text or ""
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"[*_`#]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+@app.post("/tts")
+async def text_to_speech(req: TTSRequest):
+    if gTTS is None:
+        raise HTTPException(
+            status_code=503,
+            detail="gTTS is not installed on the server. Install gTTS to enable TTS audio.",
+        )
+
+    clean_text = clean_tts_text(req.text)
+    if not clean_text:
+        raise HTTPException(status_code=400, detail="Text cannot be empty.")
+
+    if len(clean_text) > 2500:
+        clean_text = clean_text[:2500]
+
+    requested_lang = (req.lang or "en").strip().lower()
+    tts_lang = TTS_LANG_MAP.get(requested_lang, "en")
+
+    def _synthesize_mp3() -> io.BytesIO:
+        fp = io.BytesIO()
+        gTTS(text=clean_text, lang=tts_lang).write_to_fp(fp)
+        fp.seek(0)
+        return fp
+
+    try:
+        audio_buffer = await asyncio.to_thread(_synthesize_mp3)
+        return StreamingResponse(
+            audio_buffer,
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "no-store"},
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {e}")

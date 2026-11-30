@@ -3,6 +3,7 @@ import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Spar
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const CHAT_API_URL = `${API_BASE_URL}/chat`;
+const TTS_API_URL = `${API_BASE_URL}/tts`;
 
 const SPEECH_LOCALES = {
   si: 'si-LK',
@@ -27,6 +28,7 @@ const CHAT_I18N = {
     voiceError: 'Could not capture speech clearly. Please try again.',
     listenLabel: 'Listen',
     stopListenLabel: 'Stop',
+    loadingAudioLabel: 'Loading...',
     ttsUnsupported: 'Text-to-speech is not supported in this browser.',
     disclaimer: 'Dermatologist / biopsy required for definitive diagnosis.',
     watchDemo: 'Watch Demo Walkthrough',
@@ -58,7 +60,8 @@ const CHAT_I18N = {
     voiceDenied: 'මයික්‍රෆෝන අවසරය ප්‍රතික්ෂේප විය. බ්‍රව්සර් සැකසුම් වලින් මයික්‍රෆෝනයට අවසර දෙන්න.',
     voiceError: 'හඬ පැහැදිලිව හඳුනාගත නොහැකි විය. නැවත උත්සාහ කරන්න.',
     listenLabel: 'අසන්න',
-    stopListenLabel: 'නවතන්න',
+    stopListenLabel: 'නවත්වන්න',
+    loadingAudioLabel: 'සකසමින්...',
     ttsUnsupported: 'මෙම බ්‍රව්සරයේ හඬින් කියවීමේ පහසුකම සඳහා සහාය නොදක්වයි.',
     disclaimer: 'ස්ථිර රෝග විනිශ්චය සඳහා චර්ම රෝග වෛද්‍යවරයෙකු / Biopsy පරීක්ෂාව අවශ්‍ය වේ.',
     watchDemo: 'වීඩියෝ මගපෙන්වීම බලන්න',
@@ -91,6 +94,7 @@ const CHAT_I18N = {
     voiceError: 'குரலைத் தெளிவாகப் புரிந்துகொள்ள முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
     listenLabel: 'கேளுங்கள்',
     stopListenLabel: 'நிறுத்து',
+    loadingAudioLabel: 'ஏற்றுகிறது...',
     ttsUnsupported: 'இந்த உலாவியில் குரல் வாசிப்பு வசதி ஆதரிக்கப்படவில்லை.',
     disclaimer: 'உறுதியான நோயறிதலுக்கு தோல் மருத்துவர் / பயாப்ஸி அவசியம்.',
     watchDemo: 'டெமோ வீடியோவைப் பார்க்கவும்',
@@ -156,6 +160,7 @@ export default function ClinicalChatbot({
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [ttsLoadingMsgIdx, setTtsLoadingMsgIdx] = useState(null);
   const [speakingMsgIdx, setSpeakingMsgIdx] = useState(null);
   const [voiceToast, setVoiceToast] = useState('');
   const messagesEndRef = useRef(null);
@@ -163,6 +168,9 @@ export default function ClinicalChatbot({
   const userStoppedRef = useRef(false);
   const finalTranscriptRef = useRef('');
   const interimTranscriptRef = useRef('');
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
+  const ttsRequestIdRef = useRef(0);
 
   const SpeechRecognitionAPI =
     typeof window !== 'undefined'
@@ -175,6 +183,24 @@ export default function ClinicalChatbot({
       : null;
 
   const stopSpeechSynthesis = () => {
+    ttsRequestIdRef.current += 1;
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+        audioRef.current.src = '';
+      } catch {
+        // ignore audio cleanup error
+      }
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      try {
+        URL.revokeObjectURL(audioUrlRef.current);
+      } catch {
+        // ignore revoke error
+      }
+      audioUrlRef.current = null;
+    }
     if (SpeechSynthesisAPI) {
       try {
         SpeechSynthesisAPI.cancel();
@@ -182,6 +208,7 @@ export default function ClinicalChatbot({
         // ignore synthesis cancel error
       }
     }
+    setTtsLoadingMsgIdx(null);
     setSpeakingMsgIdx(null);
   };
 
@@ -225,6 +252,23 @@ export default function ClinicalChatbot({
           // ignore cleanup errors
         }
         recognitionRef.current = null;
+      }
+      if (audioRef.current) {
+        try {
+          audioRef.current.pause();
+          audioRef.current.src = '';
+        } catch {
+          // ignore cleanup errors
+        }
+        audioRef.current = null;
+      }
+      if (audioUrlRef.current) {
+        try {
+          URL.revokeObjectURL(audioUrlRef.current);
+        } catch {
+          // ignore cleanup errors
+        }
+        audioUrlRef.current = null;
       }
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
@@ -345,14 +389,9 @@ export default function ClinicalChatbot({
     setMessages([{ type: 'bot', text: ui.welcome }]);
   };
 
-  const toggleSpeakMessage = (msgText, idx) => {
+  const speakWithBrowserFallback = (msgText, idx, activeLang) => {
     if (!SpeechSynthesisAPI || typeof SpeechSynthesisUtterance === 'undefined') {
       setVoiceToast(ui.ttsUnsupported);
-      return;
-    }
-
-    if (speakingMsgIdx === idx) {
-      stopSpeechSynthesis();
       return;
     }
 
@@ -362,7 +401,6 @@ export default function ClinicalChatbot({
       // ignore cancel errors
     }
 
-    const activeLang = chatLang || lang || 'en';
     const targetLocale = /[\u0D80-\u0DFF]/.test(msgText)
       ? 'si-LK'
       : /[\u0B80-\u0BFF]/.test(msgText)
@@ -390,6 +428,69 @@ export default function ClinicalChatbot({
 
     setSpeakingMsgIdx(idx);
     SpeechSynthesisAPI.speak(utterance);
+  };
+
+  const toggleSpeakMessage = async (msgText, idx) => {
+    const isCurrentlyActive = speakingMsgIdx === idx || ttsLoadingMsgIdx === idx;
+    stopSpeechSynthesis();
+    if (isCurrentlyActive) {
+      return;
+    }
+
+    const reqId = ttsRequestIdRef.current;
+    const activeLang = /[\u0D80-\u0DFF]/.test(msgText)
+      ? 'si'
+      : /[\u0B80-\u0BFF]/.test(msgText)
+        ? 'ta'
+        : chatLang || lang || 'en';
+
+    setTtsLoadingMsgIdx(idx);
+
+    try {
+      const res = await fetch(TTS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: msgText, lang: activeLang }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`TTS HTTP ${res.status}`);
+      }
+
+      const audioBlob = await res.blob();
+      if (ttsRequestIdRef.current !== reqId) {
+        return;
+      }
+
+      const objectUrl = URL.createObjectURL(audioBlob);
+      const audio = new Audio(objectUrl);
+      audioUrlRef.current = objectUrl;
+      audioRef.current = audio;
+
+      const cleanupAudio = () => {
+        if (audioUrlRef.current === objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          audioUrlRef.current = null;
+        }
+        if (audioRef.current === audio) {
+          audioRef.current = null;
+        }
+        setSpeakingMsgIdx((curr) => (curr === idx ? null : curr));
+      };
+
+      audio.onended = cleanupAudio;
+      audio.onerror = cleanupAudio;
+
+      setTtsLoadingMsgIdx(null);
+      setSpeakingMsgIdx(idx);
+      await audio.play();
+    } catch {
+      if (ttsRequestIdRef.current !== reqId) {
+        return;
+      }
+      setTtsLoadingMsgIdx(null);
+      speakWithBrowserFallback(msgText, idx, activeLang);
+    }
   };
 
   const toggleVoiceInput = () => {
@@ -664,14 +765,25 @@ export default function ClinicalChatbot({
                         <button
                           type="button"
                           onClick={() => toggleSpeakMessage(msg.text, idx)}
-                          aria-label={speakingMsgIdx === idx ? ui.stopListenLabel : ui.listenLabel}
+                          aria-label={
+                            ttsLoadingMsgIdx === idx
+                              ? ui.loadingAudioLabel
+                              : speakingMsgIdx === idx
+                                ? ui.stopListenLabel
+                                : ui.listenLabel
+                          }
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
-                            speakingMsgIdx === idx
+                            ttsLoadingMsgIdx === idx || speakingMsgIdx === idx
                               ? 'bg-blue-50 text-blue-700 border-blue-200'
                               : 'bg-slate-50 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border-slate-200'
                           }`}
                         >
-                          {speakingMsgIdx === idx ? (
+                          {ttsLoadingMsgIdx === idx ? (
+                            <>
+                              <RefreshCw className="w-2.5 h-2.5 animate-spin" />
+                              <span>{ui.loadingAudioLabel}</span>
+                            </>
+                          ) : speakingMsgIdx === idx ? (
                             <>
                               <Square className="w-2.5 h-2.5 fill-current" />
                               <span>{ui.stopListenLabel}</span>

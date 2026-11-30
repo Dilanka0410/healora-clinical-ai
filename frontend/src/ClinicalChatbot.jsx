@@ -19,6 +19,7 @@ const CHAT_I18N = {
     placeholder: 'Type a clinical question...',
     loadingPlaceholder: 'AI is analyzing...',
     listeningPlaceholder: 'Listening... speak now',
+    listeningIndicator: 'Listening... Tap Mic to Stop',
     voiceStartLabel: 'Start voice input',
     voiceStopLabel: 'Stop voice input',
     voiceUnsupported: 'Voice input is not supported in this browser. Please try Chrome or Edge, or type your question.',
@@ -47,6 +48,7 @@ const CHAT_I18N = {
     placeholder: 'ඔබේ ප්‍රශ්නය ඇතුළත් කරන්න...',
     loadingPlaceholder: 'AI පිළිතුර සකසමින් පවතී...',
     listeningPlaceholder: 'සවන් දෙමින් පවතී... දැන් කතා කරන්න',
+    listeningIndicator: 'සවන් දෙමින් පවතී... නැවැත්වීමට Mic ඔබන්න',
     voiceStartLabel: 'හඬින් ප්‍රශ්නය අසන්න',
     voiceStopLabel: 'හඬ පටිගත කිරීම නවතන්න',
     voiceUnsupported: 'මෙම බ්‍රව්සරයේ හඬ ආදානය (Voice Input) සඳහා සහාය නොදක්වයි. Chrome හෝ Edge භාවිත කරන්න.',
@@ -75,6 +77,7 @@ const CHAT_I18N = {
     placeholder: 'உங்கள் கேள்வியைத் தட்டச்சு செய்யவும்...',
     loadingPlaceholder: 'AI பதிலளிக்கிறது...',
     listeningPlaceholder: 'கேட்டுக்கொண்டிருக்கிறது... இப்போது பேசுங்கள்',
+    listeningIndicator: 'கேட்டுக்கொண்டிருக்கிறது... நிறுத்த Mic-ஐ அழுத்தவும்',
     voiceStartLabel: 'குரல் உள்ளீட்டைத் தொடங்கு',
     voiceStopLabel: 'குரல் பதிவை நிறுத்து',
     voiceUnsupported: 'இந்த உலாவியில் குரல் உள்ளீடு ஆதரிக்கப்படவில்லை. Chrome அல்லது Edge-ஐப் பயன்படுத்தவும்.',
@@ -147,11 +150,28 @@ export default function ClinicalChatbot({
   const [voiceToast, setVoiceToast] = useState('');
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
+  const userStoppedRef = useRef(false);
+  const finalTranscriptRef = useRef('');
+  const interimTranscriptRef = useRef('');
 
   const SpeechRecognitionAPI =
     typeof window !== 'undefined'
       ? window.SpeechRecognition || window.webkitSpeechRecognition
       : null;
+
+  const stopVoiceInput = () => {
+    userStoppedRef.current = true;
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        setIsListening(false);
+        recognitionRef.current = null;
+      }
+    } else {
+      setIsListening(false);
+    }
+  };
 
   useEffect(() => {
     setChatLang(lang || 'en');
@@ -164,13 +184,21 @@ export default function ClinicalChatbot({
   }, [voiceToast]);
 
   useEffect(() => {
+    if (!isOpen && (isListening || recognitionRef.current)) {
+      stopVoiceInput();
+    }
+  }, [isOpen, isListening]);
+
+  useEffect(() => {
     return () => {
+      userStoppedRef.current = true;
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
         } catch {
           // ignore cleanup errors
         }
+        recognitionRef.current = null;
       }
     };
   }, []);
@@ -195,6 +223,12 @@ export default function ClinicalChatbot({
   const handleSend = async (text) => {
     const query = (typeof text === 'string' ? text : input).trim();
     if (!query || isLoading) return;
+
+    if (isListening || recognitionRef.current) {
+      stopVoiceInput();
+    }
+    finalTranscriptRef.current = '';
+    interimTranscriptRef.current = '';
 
     const historyPayload = messages
       .filter((m) => !m.isError)
@@ -286,22 +320,21 @@ export default function ClinicalChatbot({
     }
 
     if (isListening && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        setIsListening(false);
-      }
+      stopVoiceInput();
       return;
     }
 
     const activeLang = chatLang || lang || 'en';
     const recognition = new SpeechRecognitionAPI();
     recognition.lang = SPEECH_LOCALES[activeLang] || 'en-US';
+    recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.continuous = false;
     recognition.maxAlternatives = 1;
 
-    const baseText = input.trim();
+    userStoppedRef.current = false;
+    finalTranscriptRef.current = input.trim();
+    interimTranscriptRef.current = '';
+    let consecutiveErrors = 0;
 
     recognition.onstart = () => {
       setVoiceToast('');
@@ -309,27 +342,83 @@ export default function ClinicalChatbot({
     };
 
     recognition.onresult = (event) => {
-      let transcript = '';
-      for (let i = 0; i < event.results.length; i += 1) {
-        transcript += event.results[i][0]?.transcript || '';
+      consecutiveErrors = 0;
+      let interimTranscript = '';
+      const startIndex = typeof event.resultIndex === 'number' ? event.resultIndex : 0;
+
+      for (let i = startIndex; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        const transcript = (result?.[0]?.transcript || '').trim();
+        if (!transcript) continue;
+
+        if (result.isFinal) {
+          finalTranscriptRef.current = finalTranscriptRef.current
+            ? `${finalTranscriptRef.current} ${transcript}`
+            : transcript;
+        } else {
+          interimTranscript = interimTranscript
+            ? `${interimTranscript} ${transcript}`
+            : transcript;
+        }
       }
-      const cleaned = transcript.trim();
-      if (cleaned) {
-        setInput(baseText ? `${baseText} ${cleaned}` : cleaned);
-      }
+
+      interimTranscriptRef.current = interimTranscript;
+      const combined = [finalTranscriptRef.current, interimTranscript]
+        .filter(Boolean)
+        .join(' ');
+      setInput(combined);
     };
 
     recognition.onerror = (event) => {
-      setIsListening(false);
-      recognitionRef.current = null;
-      if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+      const error = event?.error;
+
+      if (error === 'no-speech' && !userStoppedRef.current) {
+        return;
+      }
+
+      if (error === 'not-allowed' || error === 'service-not-allowed') {
+        userStoppedRef.current = true;
+        setIsListening(false);
+        recognitionRef.current = null;
         setVoiceToast(ui.voiceDenied);
-      } else if (event?.error !== 'aborted') {
+        return;
+      }
+
+      if (error === 'aborted') {
+        if (userStoppedRef.current) {
+          setIsListening(false);
+          recognitionRef.current = null;
+        }
+        return;
+      }
+
+      if (!userStoppedRef.current) {
+        consecutiveErrors += 1;
         setVoiceToast(ui.voiceError);
+        if (consecutiveErrors >= 3) {
+          userStoppedRef.current = true;
+        }
       }
     };
 
     recognition.onend = () => {
+      if (interimTranscriptRef.current) {
+        finalTranscriptRef.current = finalTranscriptRef.current
+          ? `${finalTranscriptRef.current} ${interimTranscriptRef.current}`
+          : interimTranscriptRef.current;
+        interimTranscriptRef.current = '';
+        setInput(finalTranscriptRef.current);
+      }
+
+      if (!userStoppedRef.current && recognitionRef.current === recognition) {
+        try {
+          recognition.start();
+          return;
+        } catch {
+          // Stop cleanly if the browser rejects restarting recognition
+        }
+      }
+
       setIsListening(false);
       recognitionRef.current = null;
     };
@@ -338,6 +427,7 @@ export default function ClinicalChatbot({
     try {
       recognition.start();
     } catch {
+      userStoppedRef.current = true;
       setIsListening(false);
       recognitionRef.current = null;
       setVoiceToast(ui.voiceError);
@@ -430,7 +520,12 @@ export default function ClinicalChatbot({
                   <button
                     key={item.code}
                     type="button"
-                    onClick={() => setChatLang(item.code)}
+                    onClick={() => {
+                      if (isListening || recognitionRef.current) {
+                        stopVoiceInput();
+                      }
+                      setChatLang(item.code);
+                    }}
                     disabled={isLoading}
                     className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition cursor-pointer disabled:opacity-50 ${
                       chatLang === item.code
@@ -552,16 +647,32 @@ export default function ClinicalChatbot({
               </div>
             )}
 
+            {/* Active Voice Recording Indicator */}
+            {isListening && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mx-3 mt-2 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-center justify-between gap-2 flex-shrink-0 animate-pulse"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-600" />
+                  </span>
+                  <span className="truncate">{ui.listeningIndicator}</span>
+                </div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 flex-shrink-0">
+                  {SPEECH_LOCALES[chatLang || lang || 'en'] || 'en-US'}
+                </span>
+              </div>
+            )}
+
             {/* Input Area */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (isListening && recognitionRef.current) {
-                  try {
-                    recognitionRef.current.stop();
-                  } catch {
-                    // ignore
-                  }
+                if (isListening || recognitionRef.current) {
+                  stopVoiceInput();
                 }
                 handleSend();
               }}
@@ -570,7 +681,14 @@ export default function ClinicalChatbot({
               <input
                 type="text"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  setInput(nextValue);
+                  if (isListening) {
+                    finalTranscriptRef.current = nextValue;
+                    interimTranscriptRef.current = '';
+                  }
+                }}
                 disabled={isLoading}
                 placeholder={
                   isLoading

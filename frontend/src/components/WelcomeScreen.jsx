@@ -62,7 +62,7 @@ export default function WelcomeScreen({
       <img
         src={HERO_IMG}
         alt="Healora PRO Clinical Dermatology"
-        className="absolute inset-0 w-full h-full object-cover object-[center_15%]"
+        className="absolute inset-0 w-full h-full object-cover object-[center_35%]"
       />
 
       {/* Soft Top White Scrim */}

@@ -699,6 +699,16 @@ export default function App() {
               onChangeLang={setLang}
               onGetStarted={() => navigateTo('signup')}
               onSignIn={() => navigateTo('signin')}
+              onOpenVideo={() => setShowVideoModal(true)}
+              onDemoLogin={() =>
+                handleAuthenticated({
+                  name: 'Kasun Jayawardena',
+                  role: 'Patient',
+                  district: 'colombo',
+                  email: 'judge.demo@healora.lk',
+                  isDemo: true,
+                })
+              }
             />
           )
         )}

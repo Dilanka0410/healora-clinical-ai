@@ -1,5 +1,6 @@
 import React from 'react';
-import { HERO_IMG, LOGO_URL } from '../data/clinicalData';
+import { Play, Sparkles } from 'lucide-react';
+import { HERO_IMG, LOGO_URL, DEMO_VIDEO_WATCH_URL } from '../data/clinicalData';
 
 const WELCOME_COPY = {
   en: {
@@ -10,6 +11,8 @@ const WELCOME_COPY = {
     getStarted: 'Get started',
     alreadyHaveAccount: 'Already have an account?',
     signIn: 'Sign in',
+    watchDemo: 'Watch Clinical Demo Video',
+    judgeDemo: 'One-Tap Judge Demo Login',
   },
   si: {
     tagline: 'එක්ව රැකවරණය සලසමු',
@@ -19,6 +22,8 @@ const WELCOME_COPY = {
     getStarted: 'ආරම්භ කරන්න',
     alreadyHaveAccount: 'දැනටමත් ගිණුමක් තිබේද?',
     signIn: 'පිවිසෙන්න',
+    watchDemo: 'සායනික වීඩියෝව බලන්න',
+    judgeDemo: 'One-Tap Judge Demo Login',
   },
   ta: {
     tagline: 'இணைந்து அக்கறை கொள்வோம்',
@@ -28,6 +33,8 @@ const WELCOME_COPY = {
     getStarted: 'தொடங்குங்கள்',
     alreadyHaveAccount: 'ஏற்கனவே கணக்கு உள்ளதா?',
     signIn: 'உள்நுழைக',
+    watchDemo: 'மருத்துவ டெமோ வீடியோவைப் பார்',
+    judgeDemo: 'One-Tap Judge Demo Login',
   },
 };
 
@@ -36,8 +43,18 @@ export default function WelcomeScreen({
   onChangeLang,
   onGetStarted,
   onSignIn,
+  onOpenVideo,
+  onDemoLogin,
 }) {
   const c = WELCOME_COPY[lang] || WELCOME_COPY.en;
+
+  const handleOpenDemoVideo = () => {
+    if (typeof onOpenVideo === 'function') {
+      onOpenVideo();
+    } else {
+      window.open(DEMO_VIDEO_WATCH_URL, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   return (
     <div className="min-h-screen w-full relative flex flex-col justify-between bg-white text-slate-900 overflow-hidden">
@@ -45,7 +62,7 @@ export default function WelcomeScreen({
       <img
         src={HERO_IMG}
         alt="Healora PRO Clinical Dermatology"
-        className="absolute inset-0 w-full h-full object-cover object-center"
+        className="absolute inset-0 w-full h-full object-cover object-[center_15%]"
       />
 
       {/* Soft Top White Scrim */}
@@ -131,6 +148,29 @@ export default function WelcomeScreen({
                 {c.signIn}
               </button>
             </p>
+
+            {/* Sleek Evaluator / Demo Controls */}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleOpenDemoVideo}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/25 text-white text-xs font-semibold transition cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-rose-500 text-rose-400" />
+                <span>{c.watchDemo}</span>
+              </button>
+
+              {typeof onDemoLogin === 'function' && (
+                <button
+                  type="button"
+                  onClick={onDemoLogin}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-500/20 hover:bg-emerald-500/35 backdrop-blur-xs border border-emerald-300/40 text-emerald-100 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>{c.judgeDemo}</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

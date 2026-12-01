@@ -58,7 +58,12 @@ const SCAN_UI = {
     triageHeader: 'CLINICAL TRIAGE SUMMARY',
     pdfShort: 'PDF',
     safetyTitle: 'Clinical Safety Notice — Specialist Dermoscopy Recommended',
-    safetyBody: (conf) => `Model confidence (${conf}%) is below the 65% clinical safety threshold. Please schedule an in-person dermoscopy evaluation.`,
+    safetyBody: (conf) => `Model confidence (${conf}%) is below the 45% clinical triage threshold. Please schedule an in-person dermoscopy evaluation.`,
+    captureGuideSteps: [
+      '1. Hold phone 10–15 cm away',
+      '2. Bright natural light (no flash glare)',
+      '3. Center the spot in frame',
+    ],
     gradcamTitle: 'Grad-CAM Attention Map',
     viewHeatmap: 'Heatmap',
     viewOriginal: 'Original',
@@ -96,7 +101,12 @@ const SCAN_UI = {
     triageHeader: 'සායනික තක්සේරු සාරාංශය',
     pdfShort: 'PDF',
     safetyTitle: 'සායනික ආරක්ෂණ දැනුම්දීම — විශේෂඥ පරීක්ෂාව නිර්දේශිතයි',
-    safetyBody: (conf) => `AI විශ්වාසනීයත්වය (${conf}%) 65% ආරක්ෂිත සීමාවට වඩා අඩුය. කරුණාකර සජීවී චර්ම රෝග වෛද්‍ය පරීක්ෂාවක් සිදුකර ගන්න.`,
+    safetyBody: (conf) => `AI විශ්වාසනීයත්වය (${conf}%) 45% සායනික වර්ගීකරණ සීමාවට වඩා අඩුය. කරුණාකර සජීවී චර්ම රෝග වෛද්‍ය පරීක්ෂාවක් සිදුකර ගන්න.`,
+    captureGuideSteps: [
+      '1. දුරකථනය සෙ.මී. 10–15 දුරින් අල්ලන්න',
+      '2. හොඳ ස්වභාවික ආලෝකය (Flash නොමැතිව)',
+      '3. ලපය රාමුව මැද තබන්න',
+    ],
     gradcamTitle: 'Grad-CAM අවධානම් සිතියම',
     viewHeatmap: 'සිතියම',
     viewOriginal: 'මුල් රූපය',
@@ -134,7 +144,12 @@ const SCAN_UI = {
     triageHeader: 'மருத்துவ மதிப்பீட்டு சுருக்கம்',
     pdfShort: 'PDF',
     safetyTitle: 'மருத்துவ பாதுகாப்பு அறிவிப்பு — நிபுணர் பரிசோதனை பரிந்துரைக்கப்படுகிறது',
-    safetyBody: (conf) => `AI நம்பகத்தன்மை (${conf}%) 65% பாதுகாப்பு வரம்பிற்கு கீழே உள்ளது. தோல் மருத்துவ நிபுணரை நேரடியாக அணுகவும்.`,
+    safetyBody: (conf) => `AI நம்பகத்தன்மை (${conf}%) 45% மருத்துவ வகைப்படுத்தல் வரம்பிற்கு கீழே உள்ளது. தோல் மருத்துவ நிபுணரை நேரடியாக அணுகவும்.`,
+    captureGuideSteps: [
+      '1. 10–15 செ.மீ தூரத்தில் பிடிக்கவும்',
+      '2. பிரகாசமான இயற்கை வெளிச்சம் (ஃப்ளாஷ் வேண்டாம்)',
+      '3. புள்ளியை சட்டத்தின் மையத்தில் வைக்கவும்',
+    ],
     gradcamTitle: 'Grad-CAM கவன வரைபடம்',
     viewHeatmap: 'வெப்ப வரைபடம்',
     viewOriginal: 'அசல் படம்',
@@ -906,6 +921,18 @@ export default function ScanTab({
               onChange={handleImageChange}
               className="hidden"
             />
+
+            {/* Guided Smartphone Capture Tip Pill Bar */}
+            <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-xl bg-blue-50/75 border border-blue-100 text-[10.5px] font-semibold text-blue-800">
+              {sUi.captureGuideSteps.map((tip, idx) => (
+                <span key={idx} className="inline-flex items-center gap-1.5">
+                  <span>{tip}</span>
+                  {idx < sUi.captureGuideSteps.length - 1 && (
+                    <span className="text-blue-300" aria-hidden="true">•</span>
+                  )}
+                </span>
+              ))}
+            </div>
 
             {/* Preview Dropzone */}
             <div

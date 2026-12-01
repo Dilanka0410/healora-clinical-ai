@@ -333,6 +333,52 @@ def is_everyday_object_or_scene(img_np: np.ndarray) -> tuple[bool, str]:
     return False, ""
 
 
+def preprocess_smartphone_lesion(image_np: np.ndarray) -> np.ndarray:
+    """
+    Two-stage smartphone macro-to-dermoscopy preprocessing:
+    1. Smart Lesion ROI Focus: gentle central 72% crop when wide background skin is detected.
+    2. Illumination & Contrast Normalization: mild LAB-space CLAHE (clipLimit=1.8, tileGridSize=(8,8)).
+    """
+    h, w = image_np.shape[:2]
+    roi = image_np
+
+    if h >= 160 and w >= 160:
+        crop_h = max(112, int(round(h * 0.72)))
+        crop_w = max(112, int(round(w * 0.72)))
+        y0 = (h - crop_h) // 2
+        x0 = (w - crop_w) // 2
+        center_region = image_np[y0 : y0 + crop_h, x0 : x0 + crop_w]
+
+        lab_full = cv2.cvtColor(image_np, cv2.COLOR_RGB2LAB).astype(np.float32)
+        l_full = lab_full[:, :, 0]
+        border_mask = np.ones((h, w), dtype=bool)
+        border_mask[y0 : y0 + crop_h, x0 : x0 + crop_w] = False
+        border_pixels = l_full[border_mask]
+        center_pixels = l_full[y0 : y0 + crop_h, x0 : x0 + crop_w]
+
+        center_std = float(np.std(center_pixels))
+        border_std = float(np.std(border_pixels)) if border_pixels.size > 0 else center_std
+        aspect = max(w / max(h, 1), h / max(w, 1))
+        if aspect > 1.22 or border_std <= center_std * 1.15:
+            roi = center_region
+
+    lab = cv2.cvtColor(roi, cv2.COLOR_RGB2LAB)
+    l_chan, a_chan, b_chan = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
+    l_norm = clahe.apply(l_chan)
+    lab_norm = cv2.merge((l_norm, a_chan, b_chan))
+    return cv2.cvtColor(lab_norm, cv2.COLOR_LAB2RGB)
+
+
+def calibrate_softmax_temperature(probs: np.ndarray, temperature: float = 0.65) -> np.ndarray:
+    """Apply temperature scaling (T=0.65) to softmax probabilities via log-odds recovery."""
+    safe_probs = np.clip(probs.astype(np.float64), 1e-7, 1.0)
+    scaled_logits = np.log(safe_probs) / max(float(temperature), 1e-3)
+    scaled_logits -= np.max(scaled_logits)
+    exp_logits = np.exp(scaled_logits)
+    return (exp_logits / np.sum(exp_logits)).astype(np.float32)
+
+
 def apply_dull_razor(image_np: np.ndarray) -> np.ndarray:
     gray = cv2.cvtColor(image_np, cv2.COLOR_RGB2GRAY)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (17, 17))
@@ -729,7 +775,8 @@ async def predict(
         if model is None:
             raise HTTPException(status_code=500, detail="Model not loaded on server.")
 
-        clean_img = apply_dull_razor(img_np)
+        preprocessed_img = preprocess_smartphone_lesion(img_np)
+        clean_img = apply_dull_razor(preprocessed_img)
         resized = cv2.resize(clean_img, (224, 224))
         base_tensor = resized.astype(np.float32) / 255.0
         meta_vec = vectorize_metadata(age, sex, localization)
@@ -738,7 +785,7 @@ async def predict(
         single_img_tensor = np.expand_dims(base_tensor, axis=0)
         
         preds = model.predict({'image_input': single_img_tensor, 'metadata_input': meta_vec}, verbose=0)
-        mean_preds = preds[0]  # Just use the single prediction instead of mean
+        mean_preds = calibrate_softmax_temperature(preds[0], temperature=0.65)
 
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
@@ -758,8 +805,8 @@ async def predict(
             })
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
-        is_uncertain = confidence < 65.0
-        is_inconclusive = confidence < 40.0
+        is_uncertain = confidence < 45.0
+        is_inconclusive = confidence < 45.0
         visual_risk = CLASS_INFO[pred_code]['risk']
         risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
             visual_risk=visual_risk,

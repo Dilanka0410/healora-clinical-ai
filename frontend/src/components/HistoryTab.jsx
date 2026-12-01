@@ -217,7 +217,7 @@ export default function HistoryTab({
           diagnosis: entry.diagnosis || 'Skin Lesion Assessment',
           risk_level: entry.risk || 'Low (Benign)',
           confidence: entry.confidence ?? 0,
-          is_uncertain: Number(entry.confidence ?? 0) < 65,
+          is_uncertain: Number(entry.confidence ?? 0) < 45,
           is_inconclusive: entry.code === 'unc',
           symptom_escalated: Boolean(entry.symptomEscalated),
         },

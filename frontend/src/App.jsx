@@ -286,10 +286,14 @@ export default function App() {
     localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify([verifiedUser, ...filtered]));
 
     const sessionUser = {
+      id: verifiedUser.id || null,
       name: verifiedUser.name,
+      full_name: verifiedUser.full_name || verifiedUser.name,
       role: verifiedUser.role || 'Patient',
       district: verifiedUser.district || 'colombo',
       email: verifiedUser.email,
+      phone: verifiedUser.phone || null,
+      is_verified: true,
     };
     verifiedPendingUserRef.current = sessionUser;
     pendingSignupRef.current = null;
@@ -335,13 +339,95 @@ export default function App() {
     }
   };
 
+  const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
+
   const handleSaveHistoryEntry = (newEntry) => {
     setHistoryList((prev) => {
-      const updated = [newEntry, ...prev].slice(0, 20);
+      const deduped = prev.filter(
+        (item) =>
+          (!newEntry.id || item.id !== newEntry.id) &&
+          (!newEntry.refId || item.refId !== newEntry.refId)
+      );
+      const updated = [newEntry, ...deduped].slice(0, 30);
       persistHistory(updated);
       return updated;
     });
   };
+
+  const fetchSupabaseScans = async (userIdOverride = null) => {
+    const targetUserId = userIdOverride || currentUserRef.current?.id;
+    if (!targetUserId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    setIsRefreshingHistory(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetUserId)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const remoteScans = Array.isArray(data?.scans) ? data.scans : [];
+      const userEmail = currentUserRef.current?.email || 'guest';
+
+      const normalizedRemote = remoteScans.map((s) => ({
+        ...s,
+        scanId: s.id,
+        userEmail,
+      }));
+
+      setHistoryList((prev) => {
+        const remoteKeys = new Set(
+          normalizedRemote.flatMap((s) => [s.id, s.refId, s.scan_code].filter(Boolean))
+        );
+        const localOnly = prev.filter(
+          (item) =>
+            !remoteKeys.has(item.id) &&
+            !remoteKeys.has(item.scanId) &&
+            !remoteKeys.has(item.refId)
+        );
+        const merged = [...normalizedRemote, ...localOnly].slice(0, 40);
+        persistHistory(merged);
+        return merged;
+      });
+    } catch {
+      // Ignore network error; keep cached local history
+    } finally {
+      setIsRefreshingHistory(false);
+    }
+  };
+
+  const handleDeleteHistoryEntry = async (entry) => {
+    if (!entry) return;
+    const targetScanId = entry.scanId || entry.id || entry.refId;
+
+    setHistoryList((prev) => {
+      const remaining = prev.filter(
+        (item) =>
+          item.id !== entry.id &&
+          (!entry.refId || item.refId !== entry.refId)
+      );
+      persistHistory(remaining);
+      return remaining;
+    });
+
+    if (targetScanId && (typeof navigator === 'undefined' || navigator.onLine)) {
+      try {
+        await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetScanId)}`, {
+          method: 'DELETE',
+        });
+      } catch {
+        // Ignore network error on delete
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser?.id && isOnline) {
+      const timer = setTimeout(() => {
+        fetchSupabaseScans(currentUser.id);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [currentUser?.id, isOnline]);
 
   const persistOfflineQueue = (items) => {
     try {
@@ -406,6 +492,10 @@ export default function App() {
         formData.append('is_itchy', String(Boolean(item.isItchy)));
         formData.append('duration', item.duration || 'Less than 1 month');
         formData.append('force_scan', String(Boolean(item.forceScan)));
+        const activeUid = item.userId || currentUserRef.current?.id;
+        if (activeUid) {
+          formData.append('user_id', activeUid);
+        }
 
         try {
           const res = await fetch(`${API_BASE_URL}/predict`, {
@@ -444,8 +534,11 @@ export default function App() {
           const persistentThumb = await createThumbnailDataUrl(item.imageDataUrl, 180);
 
           const newEntry = {
-            id: item.patientId || `PAT-OFF-${item.queueId.slice(-4)}`,
-            refId: uniqueRefId,
+            id: data?.scan_id || item.patientId || `PAT-OFF-${item.queueId.slice(-4)}`,
+            scanId: data?.scan_id || null,
+            userId: currentUserRef.current?.id || null,
+            refId: data?.scan_code || uniqueRefId,
+            scan_code: data?.scan_code || uniqueRefId,
             date: item.date || now.toLocaleDateString('en-CA'),
             formattedTimestamp: item.formattedTimestamp || scanTimestamp,
             timestamp: Date.now(),
@@ -466,7 +559,10 @@ export default function App() {
             symptomEscalated: Boolean(data.prediction.symptom_escalated),
             clinicalRedFlags: data.clinical_red_flags || [],
             classProbabilities: data.class_probabilities || [],
-            imagePreview: persistentThumb || item.imageDataUrl,
+            originalImageUrl: data?.original_image_url || null,
+            gradcamImageUrl: data?.gradcam_image_url || null,
+            imagePreview: data?.original_image_url || persistentThumb || item.imageDataUrl,
+            heatmapOverlay: data?.gradcam_image_url || data?.heatmap_overlay || null,
             syncedFromOffline: true,
           };
 
@@ -740,15 +836,40 @@ export default function App() {
               onGetStarted={() => navigateTo('signup')}
               onSignIn={() => navigateTo('signin')}
               onOpenVideo={() => setShowVideoModal(true)}
-              onDemoLogin={() =>
-                handleAuthenticated({
+              onDemoLogin={async () => {
+                const fallbackDemo = {
                   name: 'Kasun Jayawardena',
                   role: 'Patient',
                   district: 'colombo',
                   email: 'judge.demo@healora.lk',
                   isDemo: true,
-                })
-              }
+                };
+                try {
+                  const res = await fetch(`${API_BASE_URL}/auth/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      contact: fallbackDemo.email,
+                      full_name: fallbackDemo.name,
+                      district: fallbackDemo.district,
+                      role: fallbackDemo.role,
+                    }),
+                  });
+                  if (res.ok) {
+                    const data = await res.json();
+                    if (data?.user) {
+                      handleAuthenticated({
+                        ...fallbackDemo,
+                        id: data.id || data.user.id || null,
+                      });
+                      return;
+                    }
+                  }
+                } catch {
+                  // Offline fallback
+                }
+                handleAuthenticated(fallbackDemo);
+              }}
             />
           )
         )}
@@ -993,6 +1114,9 @@ export default function App() {
                   currentUser={currentUser}
                   scans={visibleHistory}
                   offlineQueue={offlineQueue}
+                  isRefreshing={isRefreshingHistory}
+                  onRefreshHistory={() => fetchSupabaseScans(currentUser?.id)}
+                  onDeleteEntry={handleDeleteHistoryEntry}
                   onClearHistory={handleClearHistory}
                   onStartScan={() => navigateTo('scan')}
                 />

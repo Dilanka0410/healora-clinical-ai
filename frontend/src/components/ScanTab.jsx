@@ -492,9 +492,9 @@ export default function ScanTab({
   const saveResultAndHistory = async (data, isFallback = false) => {
     const now = new Date();
     const scanTimestamp = now.toLocaleString();
-    const uniqueRefId = `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(
-      1000 + Math.random() * 9000
-    )}`;
+    const uniqueRefId =
+      data?.scan_code ||
+      `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     setScanMeta({ refId: uniqueRefId, timestamp: scanTimestamp });
     setCanForceScan(false);
@@ -505,8 +505,11 @@ export default function ScanTab({
     const persistentThumb = await createThumbnailDataUrl(preview, 180);
 
     const newEntry = {
-      id: patientId,
+      id: data?.scan_id || patientId,
+      scanId: data?.scan_id || null,
+      userId: currentUser?.id || null,
       refId: uniqueRefId,
+      scan_code: data?.scan_code || uniqueRefId,
       date: now.toLocaleDateString('en-CA'),
       formattedTimestamp: scanTimestamp,
       timestamp: Date.now(),
@@ -523,7 +526,10 @@ export default function ScanTab({
       symptomEscalated: Boolean(data.prediction.symptom_escalated),
       clinicalRedFlags: data.clinical_red_flags || [],
       classProbabilities: data.class_probabilities || [],
-      imagePreview: persistentThumb || (preview?.startsWith('http') ? preview : null),
+      originalImageUrl: data?.original_image_url || null,
+      gradcamImageUrl: data?.gradcam_image_url || null,
+      imagePreview: data?.original_image_url || persistentThumb || (preview?.startsWith('http') ? preview : null),
+      heatmapOverlay: data?.gradcam_image_url || data?.heatmap_overlay || null,
     };
 
     onSaveHistoryEntry?.(newEntry);
@@ -574,6 +580,9 @@ export default function ScanTab({
     formData.append('is_itchy', String(isItchy));
     formData.append('duration', duration);
     formData.append('force_scan', String(forceScan));
+    if (currentUser?.id) {
+      formData.append('user_id', currentUser.id);
+    }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 45000) : null;

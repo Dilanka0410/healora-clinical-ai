@@ -1,6 +1,7 @@
 import io
 import os
 import re
+import uuid
 import time
 import secrets
 import smtplib
@@ -18,6 +19,14 @@ from fastapi import FastAPI, File, Form, UploadFile, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from openai import OpenAI
+
+try:
+    from supabase_client import supabase
+except ImportError:
+    try:
+        from backend.supabase_client import supabase
+    except ImportError:
+        supabase = None
 
 try:
     from gtts import gTTS
@@ -472,6 +481,223 @@ def evaluate_clinical_triage(
     return final_risk, red_flags, should_escalate
 
 
+SCAN_STORAGE_BUCKET = "scan-images"
+
+
+def _parse_uuid(value: Optional[str]) -> Optional[str]:
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        return None
+
+
+def _split_contact(
+    contact: Optional[str],
+    email: Optional[str] = None,
+    phone: Optional[str] = None,
+) -> tuple[Optional[str], Optional[str]]:
+    clean_email = (email or "").strip().lower() or None
+    clean_phone = (phone or "").strip() or None
+    raw = (contact or "").strip()
+    if raw:
+        if "@" in raw and not clean_email:
+            clean_email = raw.lower()
+        elif "@" not in raw and not clean_phone:
+            clean_phone = raw
+    return clean_email, clean_phone
+
+
+def _upsert_supabase_profile(
+    *,
+    full_name: Optional[str] = None,
+    email: Optional[str] = None,
+    phone: Optional[str] = None,
+    district: Optional[str] = None,
+    role: Optional[str] = None,
+    is_verified: bool = True,
+) -> Optional[dict]:
+    if supabase is None:
+        return None
+
+    clean_email = (email or "").strip().lower() or None
+    clean_phone = (phone or "").strip() or None
+    if not clean_email and not clean_phone:
+        return None
+
+    try:
+        existing = None
+        if clean_email:
+            resp = supabase.table("profiles").select("*").eq("email", clean_email).limit(1).execute()
+            if resp.data:
+                existing = resp.data[0]
+        if existing is None and clean_phone:
+            resp = supabase.table("profiles").select("*").eq("phone", clean_phone).limit(1).execute()
+            if resp.data:
+                existing = resp.data[0]
+
+        inferred_name = (
+            (full_name or "").strip()
+            or (clean_email.split("@")[0].replace(".", " ").replace("_", " ").title() if clean_email else clean_phone)
+        )
+
+        if existing:
+            update_payload = {"is_verified": bool(is_verified)}
+            if (full_name or "").strip():
+                update_payload["full_name"] = full_name.strip()
+            if clean_email:
+                update_payload["email"] = clean_email
+            if clean_phone:
+                update_payload["phone"] = clean_phone
+            if (district or "").strip():
+                update_payload["district"] = district.strip().lower()
+            if (role or "").strip():
+                update_payload["role"] = role.strip()
+
+            resp = supabase.table("profiles").update(update_payload).eq("id", existing["id"]).execute()
+            return resp.data[0] if resp.data else {**existing, **update_payload}
+
+        insert_payload = {
+            "full_name": inferred_name,
+            "email": clean_email,
+            "phone": clean_phone,
+            "district": (district or "colombo").strip().lower(),
+            "role": (role or "Patient").strip(),
+            "is_verified": bool(is_verified),
+        }
+        resp = supabase.table("profiles").insert(insert_payload).execute()
+        return resp.data[0] if resp.data else None
+    except Exception as exc:
+        print(f"⚠️ Supabase profile upsert error: {exc}")
+        return None
+
+
+def _decode_data_url(data_url: Optional[str]) -> tuple[Optional[bytes], str, str]:
+    if not data_url or "," not in data_url:
+        return None, "jpg", "image/jpeg"
+    header, b64 = data_url.split(",", 1)
+    mime = "image/jpeg"
+    ext = "jpg"
+    if "image/png" in header:
+        mime = "image/png"
+        ext = "png"
+    try:
+        return base64.b64decode(b64), ext, mime
+    except Exception:
+        return None, ext, mime
+
+
+def _upload_scan_bytes(storage_path: str, file_bytes: bytes, content_type: str) -> Optional[str]:
+    if supabase is None or not file_bytes:
+        return None
+    try:
+        bucket = supabase.storage.from_(SCAN_STORAGE_BUCKET)
+        bucket.upload(
+            storage_path,
+            file_bytes,
+            file_options={"content-type": content_type, "upsert": "true"},
+        )
+        public_url = bucket.get_public_url(storage_path)
+        return public_url if isinstance(public_url, str) else None
+    except Exception as exc:
+        print(f"⚠️ Supabase storage upload error ({storage_path}): {exc}")
+        return None
+
+
+def _persist_scan_to_supabase(
+    *,
+    user_id: Optional[str],
+    scan_code: str,
+    original_bytes: bytes,
+    original_content_type: str,
+    gradcam_data_url: Optional[str],
+    localization: str,
+    duration: str,
+    age: float,
+    sex: str,
+    is_evolving: bool,
+    is_bleeding: bool,
+    is_itchy: bool,
+    top_condition: str,
+    pred_code: str,
+    confidence: float,
+    risk_level: str,
+    clinical_red_flags: list,
+    class_probabilities: list,
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    if supabase is None:
+        return None, None, None
+
+    valid_user_id = _parse_uuid(user_id)
+    folder = valid_user_id or "anonymous"
+
+    orig_ext = "png" if "png" in (original_content_type or "").lower() else "jpg"
+    orig_mime = "image/png" if orig_ext == "png" else "image/jpeg"
+    orig_url = _upload_scan_bytes(
+        f"{folder}/{scan_code}_orig.{orig_ext}",
+        original_bytes,
+        orig_mime,
+    )
+
+    grad_bytes, grad_ext, grad_mime = _decode_data_url(gradcam_data_url)
+    gradcam_url = (
+        _upload_scan_bytes(f"{folder}/{scan_code}_gradcam.{grad_ext}", grad_bytes, grad_mime)
+        if grad_bytes
+        else None
+    )
+
+    summary_text = (
+        f"{top_condition} [{pred_code}] ({round(confidence, 2)}%) — {risk_level}. "
+        f"Site: {localization}, Duration: {duration}."
+    )
+
+    row_payload = {
+        "user_id": valid_user_id,
+        "scan_code": scan_code,
+        "anatomical_site": localization,
+        "duration": duration,
+        "symptoms": {
+            "age": age,
+            "sex": sex,
+            "isEvolving": bool(is_evolving),
+            "isBleeding": bool(is_bleeding),
+            "isItchy": bool(is_itchy),
+            "code": pred_code,
+            "class_probabilities": class_probabilities[:5],
+        },
+        "original_image_url": orig_url,
+        "gradcam_image_url": gradcam_url,
+        "top_condition": top_condition,
+        "confidence_score": round(confidence, 2),
+        "risk_tier": risk_level,
+        "abcde_flags": clinical_red_flags,
+        "clinical_summary": summary_text,
+    }
+
+    try:
+        resp = supabase.table("scans").insert(row_payload).execute()
+        inserted = resp.data[0] if resp.data else None
+        return (inserted.get("id") if inserted else None), orig_url, gradcam_url
+    except Exception as exc:
+        # Handle if clinical_summary column is JSONB instead of TEXT
+        if "json" in str(exc).lower():
+            try:
+                row_payload["clinical_summary"] = {
+                    "text": summary_text,
+                    "code": pred_code,
+                    "class_probabilities": class_probabilities[:5],
+                }
+                resp = supabase.table("scans").insert(row_payload).execute()
+                inserted = resp.data[0] if resp.data else None
+                return (inserted.get("id") if inserted else None), orig_url, gradcam_url
+            except Exception as inner_exc:
+                print(f"⚠️ Supabase scan insert retry error: {inner_exc}")
+        print(f"⚠️ Supabase scan insert error: {exc}")
+        return None, orig_url, gradcam_url
+
+
 @app.post("/predict")
 async def predict(
     image: UploadFile = File(...),
@@ -483,6 +709,7 @@ async def predict(
     is_itchy: bool = Form(False),
     duration: str = Form("Less than 1 month"),
     force_scan: bool = Form(False),
+    user_id: Optional[str] = Form(None),
 ):
     try:
         contents = await image.read()
@@ -543,10 +770,40 @@ async def predict(
             duration=duration,
         )
 
+        top_code = "unc" if is_inconclusive else pred_code
+        top_diagnosis = "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name']
+        scan_code = f"HLR-{int(time.time() * 1000)}-{secrets.token_hex(2).upper()}"
+
+        scan_id, original_image_url, gradcam_image_url = await asyncio.to_thread(
+            _persist_scan_to_supabase,
+            user_id=user_id,
+            scan_code=scan_code,
+            original_bytes=contents,
+            original_content_type=image.content_type or "image/jpeg",
+            gradcam_data_url=gradcam_overlay,
+            localization=localization,
+            duration=duration,
+            age=age,
+            sex=sex,
+            is_evolving=is_evolving,
+            is_bleeding=is_bleeding,
+            is_itchy=is_itchy,
+            top_condition=top_diagnosis,
+            pred_code=top_code,
+            confidence=confidence,
+            risk_level=risk_level,
+            clinical_red_flags=clinical_red_flags,
+            class_probabilities=breakdown,
+        )
+
         return {
+            "scan_id": scan_id,
+            "scan_code": scan_code,
+            "original_image_url": original_image_url,
+            "gradcam_image_url": gradcam_image_url,
             "prediction": {
-                "code": "unc" if is_inconclusive else pred_code,
-                "diagnosis": "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name'],
+                "code": top_code,
+                "diagnosis": top_diagnosis,
                 "risk_level": risk_level,
                 "confidence": round(confidence, 2),
                 "is_uncertain": is_uncertain,
@@ -846,12 +1103,31 @@ OTP_STORE: dict[str, dict] = {}
 class SendOTPRequest(BaseModel):
     contact: str
     name: Optional[str] = ""
+    district: Optional[str] = "colombo"
+    role: Optional[str] = "Patient"
     lang: Optional[str] = "en"
 
 
 class VerifyOTPRequest(BaseModel):
     contact: str
     otp: str
+    full_name: Optional[str] = None
+    name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    district: Optional[str] = None
+    role: Optional[str] = None
+
+
+class LoginRequest(BaseModel):
+    contact: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    password: Optional[str] = ""
+    full_name: Optional[str] = None
+    name: Optional[str] = None
+    district: Optional[str] = None
+    role: Optional[str] = None
 
 
 def _send_email_otp(recipient: str, code: str, user_name: str = "") -> bool:
@@ -894,6 +1170,9 @@ async def send_otp(req: SendOTPRequest):
     OTP_STORE[key] = {
         "code": code,
         "expires_at": time.time() + OTP_EXPIRY_SECONDS,
+        "full_name": (req.name or "").strip(),
+        "district": (req.district or "colombo").strip().lower(),
+        "role": (req.role or "Patient").strip(),
     }
 
     sent_via_smtp = False
@@ -932,4 +1211,174 @@ async def verify_otp(req: VerifyOTPRequest):
         raise HTTPException(status_code=400, detail="Invalid verification code. Please check and try again.")
 
     OTP_STORE.pop(key, None)
-    return {"verified": True, "contact": contact}
+
+    clean_email, clean_phone = _split_contact(contact, req.email, req.phone)
+    full_name = (req.full_name or req.name or record.get("full_name") or "").strip()
+    district = (req.district or record.get("district") or "colombo").strip().lower()
+    role = (req.role or record.get("role") or "Patient").strip()
+
+    profile = await asyncio.to_thread(
+        _upsert_supabase_profile,
+        full_name=full_name,
+        email=clean_email,
+        phone=clean_phone,
+        district=district,
+        role=role,
+        is_verified=True,
+    )
+
+    return {
+        "verified": True,
+        "contact": contact,
+        "id": profile.get("id") if profile else None,
+        "profile": profile,
+    }
+
+
+@app.post("/auth/login")
+async def auth_login(req: LoginRequest):
+    raw_contact = (req.contact or req.email or req.phone or "").strip()
+    if not raw_contact:
+        raise HTTPException(status_code=400, detail="Email or mobile number is required.")
+
+    clean_email, clean_phone = _split_contact(raw_contact, req.email, req.phone)
+    full_name = (req.full_name or req.name or "").strip()
+    if not full_name:
+        if clean_email:
+            full_name = clean_email.split("@")[0].replace(".", " ").replace("_", " ").replace("-", " ").title()
+        else:
+            full_name = clean_phone or "Healora User"
+
+    inferred_role = (req.role or "").strip()
+    if not inferred_role:
+        lower_contact = raw_contact.lower()
+        if any(tok in lower_contact for tok in ("dr.", "doctor", "clinician")):
+            inferred_role = "Doctor"
+        elif any(tok in lower_contact for tok in ("nurse", "phm", "health")):
+            inferred_role = "Healthcare Worker"
+        else:
+            inferred_role = "Patient"
+
+    profile = await asyncio.to_thread(
+        _upsert_supabase_profile,
+        full_name=full_name,
+        email=clean_email,
+        phone=clean_phone,
+        district=req.district or "colombo",
+        role=inferred_role,
+        is_verified=True,
+    )
+
+    profile_id = profile.get("id") if profile else None
+    return {
+        "authenticated": True,
+        "id": profile_id,
+        "user": {
+            "id": profile_id,
+            "name": (profile.get("full_name") if profile else None) or full_name,
+            "full_name": (profile.get("full_name") if profile else None) or full_name,
+            "email": (profile.get("email") if profile else None) or clean_email or raw_contact,
+            "phone": (profile.get("phone") if profile else None) or clean_phone,
+            "district": (profile.get("district") if profile else None) or (req.district or "colombo"),
+            "role": (profile.get("role") if profile else None) or inferred_role,
+            "is_verified": True,
+        },
+    }
+
+
+# ----------------- Supabase Scan History Endpoints -----------------
+def _normalize_supabase_scan(row: dict) -> dict:
+    symptoms = row.get("symptoms") if isinstance(row.get("symptoms"), dict) else {}
+    abcde_flags = row.get("abcde_flags") if isinstance(row.get("abcde_flags"), list) else []
+    created_raw = row.get("created_at") or ""
+    date_part = str(created_raw)[:10] if created_raw else ""
+
+    return {
+        "id": row.get("id"),
+        "userId": row.get("user_id"),
+        "refId": row.get("scan_code") or row.get("id"),
+        "scan_code": row.get("scan_code"),
+        "date": date_part,
+        "formattedTimestamp": str(created_raw).replace("T", " ")[:19] if created_raw else "",
+        "createdAt": created_raw,
+        "age": symptoms.get("age", 45),
+        "sex": symptoms.get("sex", "unknown"),
+        "loc": row.get("anatomical_site") or "unknown",
+        "duration": row.get("duration") or "Less than 1 month",
+        "symptoms": {
+            "isEvolving": bool(symptoms.get("isEvolving")),
+            "isBleeding": bool(symptoms.get("isBleeding")),
+            "isItchy": bool(symptoms.get("isItchy")),
+        },
+        "diagnosis": row.get("top_condition") or "Skin Lesion Assessment",
+        "code": symptoms.get("code") or "nv",
+        "confidence": row.get("confidence_score") or 0,
+        "risk": row.get("risk_tier") or "Low (Benign)",
+        "clinicalRedFlags": abcde_flags,
+        "classProbabilities": symptoms.get("class_probabilities") or [],
+        "clinicalSummary": row.get("clinical_summary"),
+        "originalImageUrl": row.get("original_image_url"),
+        "gradcamImageUrl": row.get("gradcam_image_url"),
+        "imagePreview": row.get("original_image_url") or row.get("gradcam_image_url"),
+        "heatmapOverlay": row.get("gradcam_image_url"),
+    }
+
+
+@app.get("/scans/{user_id}")
+async def get_user_scans(user_id: str):
+    valid_uuid = _parse_uuid(user_id)
+    if not valid_uuid:
+        return {"scans": []}
+    if supabase is None:
+        return {"scans": []}
+
+    def _fetch_rows():
+        try:
+            resp = (
+                supabase.table("scans")
+                .select("*")
+                .eq("user_id", valid_uuid)
+                .order("created_at", desc=True)
+                .limit(50)
+                .execute()
+            )
+            return resp.data or []
+        except Exception:
+            resp = (
+                supabase.table("scans")
+                .select("*")
+                .eq("user_id", valid_uuid)
+                .limit(50)
+                .execute()
+            )
+            return resp.data or []
+
+    try:
+        rows = await asyncio.to_thread(_fetch_rows)
+        return {"scans": [_normalize_supabase_scan(r) for r in rows]}
+    except Exception as exc:
+        print(f"⚠️ Supabase get_user_scans error: {exc}")
+        raise HTTPException(status_code=500, detail="Failed to fetch scan history from Supabase.")
+
+
+@app.delete("/scans/{scan_id}")
+async def delete_user_scan(scan_id: str):
+    if supabase is None:
+        return {"deleted": False, "scan_id": scan_id, "detail": "Supabase not configured."}
+
+    valid_uuid = _parse_uuid(scan_id)
+
+    def _delete_row():
+        if valid_uuid:
+            resp = supabase.table("scans").delete().eq("id", valid_uuid).execute()
+            if resp.data:
+                return len(resp.data)
+        resp = supabase.table("scans").delete().eq("scan_code", scan_id).execute()
+        return len(resp.data or [])
+
+    try:
+        deleted_count = await asyncio.to_thread(_delete_row)
+        return {"deleted": deleted_count > 0, "scan_id": scan_id}
+    except Exception as exc:
+        print(f"⚠️ Supabase delete_user_scan error: {exc}")
+        raise HTTPException(status_code=500, detail="Failed to delete scan record from Supabase.")

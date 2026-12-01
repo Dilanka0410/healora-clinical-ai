@@ -7,7 +7,7 @@ import {
   EyeOff,
   Play,
 } from 'lucide-react';
-import { LOGO_URL } from '../data/clinicalData';
+import { API_BASE_URL, LOGO_URL } from '../data/clinicalData';
 
 const LOGIN_COPY = {
   en: {
@@ -81,20 +81,68 @@ export default function LoginPage({
   const [contact, setContact] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const handleDemoLogin = () => {
-    onAuthenticated?.({
-      name: 'Kasun Jayawardena',
-      role: 'Patient',
-      district: 'colombo',
-      email: 'judge.demo@healora.lk',
-      isDemo: true,
-    });
+  const loginViaBackend = async (fallbackUser) => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 6000) : null;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contact: fallbackUser.email,
+          full_name: fallbackUser.name,
+          district: fallbackUser.district,
+          role: fallbackUser.role,
+        }),
+        signal: controller?.signal,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.user) {
+          return {
+            ...fallbackUser,
+            id: data.id || data.user.id || fallbackUser.id || null,
+            name: data.user.name || fallbackUser.name,
+            full_name: data.user.full_name || fallbackUser.name,
+            district: data.user.district || fallbackUser.district,
+            role: data.user.role || fallbackUser.role,
+            email: data.user.email || fallbackUser.email,
+            is_verified: true,
+          };
+        }
+      }
+    } catch {
+      // Offline / unreachable backend fallback: continue with local session
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+    return fallbackUser;
   };
 
-  const handleSubmit = (e) => {
+  const handleDemoLogin = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const user = await loginViaBackend({
+        name: 'Kasun Jayawardena',
+        role: 'Patient',
+        district: 'colombo',
+        email: 'judge.demo@healora.lk',
+        isDemo: true,
+      });
+      onAuthenticated?.(user);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
 
     const cleanContact = contact.trim();
@@ -126,12 +174,19 @@ export default function LoginPage({
         setError(c.errInvalidCreds);
         return;
       }
-      onAuthenticated?.({
-        name: matched.name,
-        role: matched.role || 'Patient',
-        district: matched.district || 'colombo',
-        email: matched.email,
-      });
+      setSubmitting(true);
+      try {
+        const user = await loginViaBackend({
+          id: matched.id || null,
+          name: matched.name,
+          role: matched.role || 'Patient',
+          district: matched.district || 'colombo',
+          email: matched.email,
+        });
+        onAuthenticated?.(user);
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -144,12 +199,18 @@ export default function LoginPage({
     if (/dr\.|doctor|clinician/i.test(cleanContact)) inferredRole = 'Doctor';
     else if (/nurse|phm|health/i.test(cleanContact)) inferredRole = 'Healthcare Worker';
 
-    onAuthenticated?.({
-      name: inferredName || 'Healora User',
-      role: inferredRole,
-      district: 'colombo',
-      email: cleanContact,
-    });
+    setSubmitting(true);
+    try {
+      const user = await loginViaBackend({
+        name: inferredName || 'Healora User',
+        role: inferredRole,
+        district: 'colombo',
+        email: cleanContact,
+      });
+      onAuthenticated?.(user);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (

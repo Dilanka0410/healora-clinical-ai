@@ -30,6 +30,8 @@ const HISTORY_COPY = {
     title: 'Scan History Timeline',
     subtitle: 'Local triage assessments for longitudinal tracking',
     clearBtn: 'Clear History',
+    refreshBtn: 'Sync Cloud',
+    deleteScanLabel: 'Delete scan',
     compareToggle: 'Compare Evolution (Before / After)',
     exitCompare: 'Close Comparison',
     compareTitle: 'Before vs. After Lesion Evolution (ABCDE — E)',
@@ -72,6 +74,8 @@ const HISTORY_COPY = {
     title: 'ස්කෑන් පරීක්ෂණ ඉතිහාසය',
     subtitle: 'කාලීන නිරීක්ෂණය සඳහා ඔබගේ පෙර වාර්තා',
     clearBtn: 'ඉතිහාසය මකන්න',
+    refreshBtn: 'සමමුහුර්ත කරන්න',
+    deleteScanLabel: 'ස්කෑන් මකන්න',
     compareToggle: 'කාලීන වෙනස සසඳන්න (පෙර / පසු)',
     exitCompare: 'සැසඳීම වසන්න',
     compareTitle: 'පෙර සහ පසු ලපයේ වෙනස්වීම් සැසඳීම (ABCDE — E)',
@@ -114,6 +118,8 @@ const HISTORY_COPY = {
     title: 'பரிசோதனை வரலாறு',
     subtitle: 'காலப்போக்கில் கண்காணிப்பதற்கான உங்கள் முந்தைய அறிக்கைகள்',
     clearBtn: 'வரலாற்றை அழி',
+    refreshBtn: 'ஒத்திசை',
+    deleteScanLabel: 'பரிசோதனையை நீக்கு',
     compareToggle: 'பரிணாம ஒப்பீடு (முன்பு / பின்பு)',
     exitCompare: 'ஒப்பீட்டை மூடு',
     compareTitle: 'முன்பு மற்றும் பின்பு தழும்பு மாற்ற ஒப்பீடு (ABCDE — E)',
@@ -166,6 +172,9 @@ export default function HistoryTab({
   currentUser,
   scans = [],
   offlineQueue = [],
+  isRefreshing = false,
+  onRefreshHistory,
+  onDeleteEntry,
   onClearHistory,
   onStartScan,
 }) {
@@ -263,6 +272,18 @@ export default function HistoryTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {currentUser?.id && typeof onRefreshHistory === 'function' && (
+            <button
+              type="button"
+              onClick={() => onRefreshHistory()}
+              disabled={isRefreshing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer flex-shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isRefreshing ? 'animate-spin' : ''}`} />
+              {c.refreshBtn}
+            </button>
+          )}
+
           {canCompare && (
             <button
               type="button"
@@ -643,6 +664,22 @@ export default function HistoryTab({
                       <MessageCircle className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">{c.whatsappShort}</span>
                     </button>
+                    {typeof onDeleteEntry === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedEntry?.id === entry.id && selectedEntry?.refId === entry.refId) {
+                            setSelectedEntry(null);
+                          }
+                          onDeleteEntry(entry);
+                        }}
+                        title={c.deleteScanLabel}
+                        aria-label={c.deleteScanLabel}
+                        className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 flex items-center justify-center transition cursor-pointer flex-shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

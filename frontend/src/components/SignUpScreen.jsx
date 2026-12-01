@@ -141,6 +141,8 @@ export default function SignUpScreen({
         body: JSON.stringify({
           contact: cleanContact,
           name: cleanName,
+          district,
+          role,
           lang,
         }),
         signal: controller?.signal,
@@ -163,7 +165,9 @@ export default function SignUpScreen({
     onOtpSent?.({
       pendingUser: {
         name: cleanName,
+        full_name: cleanName,
         email: cleanContact,
+        phone: cleanContact.includes('@') ? null : cleanContact,
         district,
         role,
         password: cleanPassword,

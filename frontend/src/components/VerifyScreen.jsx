@@ -164,20 +164,50 @@ export default function VerifyScreen({
 
     setVerifying(true);
     let verified = false;
+    let verifiedProfileId = pendingUser?.id || null;
+    let verifiedProfile = null;
+
+    const profilePayload = {
+      contact,
+      otp: code,
+      full_name: pendingUser?.full_name || pendingUser?.name || '',
+      email: contact.includes('@') ? contact : pendingUser?.email || null,
+      phone: contact.includes('@') ? pendingUser?.phone || null : contact,
+      district: pendingUser?.district || 'colombo',
+      role: pendingUser?.role || 'Patient',
+    };
 
     try {
       if (otpState?.usedLocalFallback) {
         verified = code === String(otpState?.demoOtp || '');
+        if (verified) {
+          try {
+            const syncRes = await fetch(`${API_BASE_URL}/auth/login`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(profilePayload),
+            });
+            if (syncRes.ok) {
+              const syncData = await syncRes.json();
+              verifiedProfileId = syncData?.id || syncData?.user?.id || verifiedProfileId;
+              verifiedProfile = syncData?.user || null;
+            }
+          } catch {
+            // Backend offline; continue with local verified user
+          }
+        }
       } else {
         const res = await fetch(`${API_BASE_URL}/verify-otp`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contact, otp: code }),
+          body: JSON.stringify(profilePayload),
         });
 
         if (res.ok) {
           const data = await res.json();
           verified = Boolean(data?.verified);
+          verifiedProfileId = data?.id || data?.profile?.id || verifiedProfileId;
+          verifiedProfile = data?.profile || null;
         } else {
           const errData = await res.json().catch(() => null);
           setError(errData?.detail || c.errInvalid);
@@ -199,7 +229,12 @@ export default function VerifyScreen({
       return;
     }
 
-    onVerified?.(pendingUser);
+    onVerified?.({
+      ...pendingUser,
+      id: verifiedProfileId || verifiedProfile?.id || null,
+      full_name: verifiedProfile?.full_name || pendingUser?.full_name || pendingUser?.name,
+      is_verified: true,
+    });
   };
 
   const handleResend = async () => {

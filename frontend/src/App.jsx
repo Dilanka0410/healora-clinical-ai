@@ -368,6 +368,15 @@ export default function App() {
     });
   };
 
+  const handleClearOfflineQueue = () => {
+    setOfflineQueue([]);
+    try {
+      localStorage.removeItem(OFFLINE_QUEUE_KEY);
+    } catch {
+      // ignore storage failure
+    }
+  };
+
   const syncOfflineQueue = async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     const pending = offlineQueueRef.current.filter((item) => !item.syncError);
@@ -973,6 +982,7 @@ export default function App() {
                   isSyncingQueue={isSyncingQueue}
                   onQueueOfflineScan={handleQueueOfflineScan}
                   onRemoveQueuedScan={handleRemoveQueuedScan}
+                  onClearOfflineQueue={handleClearOfflineQueue}
                   onSyncOfflineQueue={syncOfflineQueue}
                 />
               )}

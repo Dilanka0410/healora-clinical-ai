@@ -1,6 +1,8 @@
+import gc
 import io
 import os
 import re
+import sys
 import uuid
 import time
 import secrets
@@ -21,13 +23,31 @@ from fastapi.middleware.cors import CORSMiddleware
 from openai import OpenAI
 
 try:
-    from supabase_client import supabase, supabase_init_error
+    from supabase_client import (
+        supabase_connected,
+        supabase_init_error,
+        rest_get_rows,
+        rest_upsert_rows,
+        rest_patch_rows,
+        rest_delete_rows,
+    )
 except ImportError:
     try:
-        from backend.supabase_client import supabase, supabase_init_error
+        from backend.supabase_client import (
+            supabase_connected,
+            supabase_init_error,
+            rest_get_rows,
+            rest_upsert_rows,
+            rest_patch_rows,
+            rest_delete_rows,
+        )
     except ImportError:
-        supabase = None
+        supabase_connected = False
         supabase_init_error = "supabase_client import failed"
+        rest_get_rows = None
+        rest_upsert_rows = None
+        rest_patch_rows = None
+        rest_delete_rows = None
 
 try:
     from gtts import gTTS
@@ -400,40 +420,67 @@ def vectorize_metadata(age: float, sex: str, localization: str) -> np.ndarray:
     return meta
 
 
-def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_clean_img):
-    try:
-        target_layer = None
-        densenet_submodel = None
+_cached_grad_model = None
 
-        for layer in model.layers:
-            if 'densenet' in layer.name.lower() or isinstance(layer, (tf.keras.Model, keras.Model)):
-                densenet_submodel = layer
+
+def _get_grad_model(diag_model):
+    global _cached_grad_model
+    if _cached_grad_model is not None:
+        return _cached_grad_model
+
+    target_layer = None
+    densenet_submodel = None
+
+    for layer in diag_model.layers:
+        if 'densenet' in layer.name.lower() or isinstance(layer, (tf.keras.Model, keras.Model)):
+            densenet_submodel = layer
+            break
+
+    if densenet_submodel:
+        for l in reversed(densenet_submodel.layers):
+            if 'conv' in l.name.lower() or 'relu' in l.name.lower():
+                target_layer = l
+                break
+    else:
+        for l in reversed(diag_model.layers):
+            if 'conv' in l.name.lower():
+                target_layer = l
                 break
 
-        if densenet_submodel:
-            for l in reversed(densenet_submodel.layers):
-                if 'conv' in l.name.lower() or 'relu' in l.name.lower():
-                    target_layer = l
-                    break
-        else:
-            for l in reversed(model.layers):
-                if 'conv' in l.name.lower():
-                    target_layer = l
-                    break
+    if target_layer is None:
+        for layer in reversed(diag_model.layers):
+            if len(layer.output_shape) == 4:
+                target_layer = layer
+                break
 
-        if target_layer is None:
-            for layer in reversed(model.layers):
-                if len(layer.output_shape) == 4:
-                    target_layer = layer
-                    break
+    if target_layer is None:
+        return None
 
-        if target_layer is None:
+    _cached_grad_model = keras.Model(
+        inputs=diag_model.inputs,
+        outputs=[target_layer.output, diag_model.output]
+    )
+    return _cached_grad_model
+
+
+def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_clean_img):
+    img_in = None
+    meta_in = None
+    conv_outputs = None
+    predictions = None
+    loss = None
+    grads = None
+    pooled_grads = None
+    heatmap = None
+    heatmap_resized = None
+    heatmap_color = None
+    orig_resized = None
+    overlay = None
+    buffer = None
+    try:
+        grad_model = _get_grad_model(model)
+        if grad_model is None:
             return None
-
-        grad_model = keras.Model(
-            inputs=model.inputs,
-            outputs=[target_layer.output, model.output]
-        )
 
         with tf.GradientTape() as tape:
             img_in = tf.cast(img_tensor, tf.float32)
@@ -461,12 +508,18 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
         orig_resized = cv2.resize(raw_clean_img, (224, 224))
         overlay = cv2.addWeighted(orig_resized, 0.65, heatmap_color, 0.35, 0)
 
-        _, buffer = cv2.imencode('.png', cv2.cvtColor(overlay, cv2.COLOR_RGB2BGR))
+        _, buffer = cv2.imencode(
+            '.jpg',
+            cv2.cvtColor(overlay, cv2.COLOR_RGB2BGR),
+            [int(cv2.IMWRITE_JPEG_QUALITY), 82],
+        )
         base64_str = base64.b64encode(buffer).decode('utf-8')
-        return f"data:image/png;base64,{base64_str}"
+        return f"data:image/jpeg;base64,{base64_str}"
     except Exception as e:
         print(f"⚠️ Grad-CAM failed: {e}")
         return None
+    finally:
+        del img_in, meta_in, conv_outputs, predictions, loss, grads, pooled_grads, heatmap, heatmap_resized, heatmap_color, orig_resized, overlay, buffer
 
 
 # ----------------- API Endpoints -----------------
@@ -474,7 +527,7 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
 def root_health_check():
     return {
         "status": "online",
-        "supabase_connected": bool(supabase is not None),
+        "supabase_connected": bool(supabase_connected),
         "diagnostic_model_loaded": model is not None,
         "gatekeeper_loaded": gatekeeper_model is not None,
         "openai_active": openai_client is not None,
@@ -486,7 +539,7 @@ def root_health_check():
 def health_check():
     return {
         "status": "ok",
-        "supabase_connected": bool(supabase is not None),
+        "supabase_connected": bool(supabase_connected),
     }
 
 
@@ -537,9 +590,6 @@ def evaluate_clinical_triage(
     return final_risk, red_flags, should_escalate
 
 
-SCAN_STORAGE_BUCKET = "scan-images"
-
-
 def _parse_uuid(value: Optional[str]) -> Optional[str]:
     raw = (value or "").strip()
     if not raw:
@@ -576,8 +626,8 @@ def _upsert_supabase_profile(
     preferred_lang: Optional[str] = "en",
     is_verified: bool = True,
 ) -> tuple[Optional[dict], Optional[str]]:
-    if supabase is None:
-        return None, supabase_init_error or "Supabase client is not initialized"
+    if not supabase_connected or rest_get_rows is None or rest_upsert_rows is None:
+        return None, supabase_init_error or "Supabase REST client is not initialized"
 
     clean_email = (email or "").strip().lower() or None
     clean_phone = (phone or "").strip() or None
@@ -591,13 +641,24 @@ def _upsert_supabase_profile(
     try:
         existing = None
         if clean_email:
-            resp = supabase.table("profiles").select("*").eq("email", clean_email).limit(1).execute()
-            if resp.data:
-                existing = resp.data[0]
+            rows, err = rest_get_rows(
+                "profiles",
+                {"select": "*", "email": f"eq.{clean_email}", "limit": "1"},
+            )
+            if err:
+                return None, err
+            if rows:
+                existing = rows[0]
+
         if existing is None and clean_phone:
-            resp = supabase.table("profiles").select("*").eq("phone", clean_phone).limit(1).execute()
-            if resp.data:
-                existing = resp.data[0]
+            rows, err = rest_get_rows(
+                "profiles",
+                {"select": "*", "phone": f"eq.{clean_phone}", "limit": "1"},
+            )
+            if err:
+                return None, err
+            if rows:
+                existing = rows[0]
 
         inferred_name = (
             (full_name or "").strip()
@@ -621,8 +682,14 @@ def _upsert_supabase_profile(
             if (role or "").strip():
                 update_payload["role"] = role.strip()
 
-            resp = supabase.table("profiles").update(update_payload).eq("id", existing["id"]).execute()
-            saved = resp.data[0] if resp.data else {**existing, **update_payload}
+            updated_rows, err = rest_patch_rows(
+                "profiles",
+                {"id": f"eq.{existing['id']}"},
+                update_payload,
+            )
+            if err:
+                return None, err
+            saved = updated_rows[0] if updated_rows else {**existing, **update_payload}
             return saved, None
 
         # Only exact columns: id, full_name, email, phone, district, role, preferred_lang, is_verified
@@ -637,66 +704,52 @@ def _upsert_supabase_profile(
             "preferred_lang": clean_lang,
             "is_verified": bool(is_verified),
         }
-        resp = supabase.table("profiles").upsert(insert_payload, on_conflict="id").execute()
-        saved = resp.data[0] if resp.data else insert_payload
+        upserted_rows, err = rest_upsert_rows("profiles", insert_payload, on_conflict="id")
+        if err:
+            return None, err
+        saved = upserted_rows[0] if upserted_rows else insert_payload
         return saved, None
     except Exception as exc:
         print(f"⚠️ Supabase profile upsert error: {exc}")
         return None, str(exc)
 
 
-def _decode_data_url(data_url: Optional[str]) -> tuple[Optional[bytes], str, str]:
-    if not data_url or "," not in data_url:
-        return None, "jpg", "image/jpeg"
-    header, b64 = data_url.split(",", 1)
-    mime = "image/jpeg"
-    ext = "jpg"
-    if "image/png" in header:
-        mime = "image/png"
-        ext = "png"
-    try:
-        return base64.b64decode(b64), ext, mime
-    except Exception:
-        return None, ext, mime
-
-
-def _upload_scan_bytes(storage_path: str, file_bytes: bytes, content_type: str) -> Optional[str]:
-    if supabase is None or not file_bytes:
+def _build_compact_thumbnail_data_url(
+    img_np: Optional[np.ndarray],
+    max_dim: int = 160,
+    quality: int = 70,
+) -> Optional[str]:
+    """Create a lightweight JPEG base64 thumbnail (~5 KB) without touching Supabase Storage."""
+    if img_np is None or img_np.size == 0:
         return None
+    thumb = None
+    buf = None
     try:
-        bucket = supabase.storage.from_(SCAN_STORAGE_BUCKET)
-        bucket.upload(
-            storage_path,
-            file_bytes,
-            file_options={"content-type": content_type, "upsert": "true"},
+        h, w = img_np.shape[:2]
+        scale = min(1.0, float(max_dim) / float(max(h, w, 1)))
+        new_w = max(1, int(round(w * scale)))
+        new_h = max(1, int(round(h * scale)))
+        thumb = cv2.resize(img_np, (new_w, new_h), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(
+            ".jpg",
+            cv2.cvtColor(thumb, cv2.COLOR_RGB2BGR),
+            [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)],
         )
-        public_url = bucket.get_public_url(storage_path)
-        return public_url if isinstance(public_url, str) else None
-    except Exception as exc:
-        if "not found" in str(exc).lower() or "404" in str(exc):
-            try:
-                supabase.storage.create_bucket(SCAN_STORAGE_BUCKET, options={"public": True})
-                bucket = supabase.storage.from_(SCAN_STORAGE_BUCKET)
-                bucket.upload(
-                    storage_path,
-                    file_bytes,
-                    file_options={"content-type": content_type, "upsert": "true"},
-                )
-                public_url = bucket.get_public_url(storage_path)
-                return public_url if isinstance(public_url, str) else None
-            except Exception as bucket_exc:
-                print(f"⚠️ Supabase storage bucket create/upload error ({storage_path}): {bucket_exc}")
-                return None
-        print(f"⚠️ Supabase storage upload error ({storage_path}): {exc}")
+        if not ok or buf is None:
+            return None
+        b64 = base64.b64encode(buf).decode("utf-8")
+        return f"data:image/jpeg;base64,{b64}"
+    except Exception:
         return None
+    finally:
+        del thumb, buf
 
 
 def _persist_scan_to_supabase(
     *,
     user_id: Optional[str],
     scan_code: str,
-    original_bytes: bytes,
-    original_content_type: str,
+    original_thumb_data_url: Optional[str],
     gradcam_data_url: Optional[str],
     localization: str,
     duration: str,
@@ -712,26 +765,12 @@ def _persist_scan_to_supabase(
     clinical_red_flags: list,
     class_probabilities: list,
 ) -> tuple[Optional[str], Optional[str], Optional[str], bool, Optional[str]]:
-    if supabase is None:
-        return None, None, None, False, (supabase_init_error or "Supabase client is not initialized")
+    if not supabase_connected or rest_upsert_rows is None:
+        return None, original_thumb_data_url, gradcam_data_url, False, (supabase_init_error or "Supabase REST client is not initialized")
 
     valid_user_id = _parse_uuid(user_id)
-    folder = valid_user_id or "anonymous"
-
-    orig_ext = "png" if "png" in (original_content_type or "").lower() else "jpg"
-    orig_mime = "image/png" if orig_ext == "png" else "image/jpeg"
-    orig_url = _upload_scan_bytes(
-        f"{folder}/{scan_code}_orig.{orig_ext}",
-        original_bytes,
-        orig_mime,
-    )
-
-    grad_bytes, grad_ext, grad_mime = _decode_data_url(gradcam_data_url)
-    gradcam_url = (
-        _upload_scan_bytes(f"{folder}/{scan_code}_gradcam.{grad_ext}", grad_bytes, grad_mime)
-        if grad_bytes
-        else None
-    )
+    orig_url = original_thumb_data_url
+    gradcam_url = gradcam_data_url
 
     conf_float = float(round(float(confidence), 2))
     summary_text = (
@@ -778,24 +817,23 @@ def _persist_scan_to_supabase(
     }
 
     try:
-        resp = supabase.table("scans").insert(row_payload).execute()
-        inserted = resp.data[0] if resp.data else None
+        inserted_rows, err = rest_upsert_rows("scans", row_payload, on_conflict="id")
+        if err and "json" in err.lower():
+            # Handle if clinical_summary column is JSONB instead of TEXT
+            row_payload["clinical_summary"] = {
+                "text": summary_text,
+                "code": str(pred_code),
+                "class_probabilities": clean_probs,
+            }
+            inserted_rows, err = rest_upsert_rows("scans", row_payload, on_conflict="id")
+
+        if err:
+            print(f"⚠️ Supabase scan insert error: {err}")
+            return None, orig_url, gradcam_url, False, err
+
+        inserted = inserted_rows[0] if inserted_rows else None
         return (inserted.get("id") if inserted else scan_uuid), orig_url, gradcam_url, True, None
     except Exception as exc:
-        # Handle if clinical_summary column is JSONB instead of TEXT
-        if "json" in str(exc).lower():
-            try:
-                row_payload["clinical_summary"] = {
-                    "text": summary_text,
-                    "code": str(pred_code),
-                    "class_probabilities": clean_probs,
-                }
-                resp = supabase.table("scans").insert(row_payload).execute()
-                inserted = resp.data[0] if resp.data else None
-                return (inserted.get("id") if inserted else scan_uuid), orig_url, gradcam_url, True, None
-            except Exception as inner_exc:
-                print(f"⚠️ Supabase scan insert retry error: {inner_exc}")
-                return None, orig_url, gradcam_url, False, str(inner_exc)
         print(f"⚠️ Supabase scan insert error: {exc}")
         return None, orig_url, gradcam_url, False, str(exc)
 
@@ -813,13 +851,28 @@ async def predict(
     force_scan: bool = Form(False),
     user_id: Optional[str] = Form(None),
 ):
+    contents = None
+    pil_img = None
+    img_np = None
+    preprocessed_img = None
+    clean_img = None
+    resized = None
+    base_tensor = None
+    img_tensor = None
+    meta_vec = None
+    preds = None
+    mean_preds = None
+    heatmap = None
+    overlay = None
     try:
         contents = await image.read()
         pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
-        
+        contents = None  # Free raw upload bytes immediately to keep Render RAM low
+
         # AGGRESSIVE DOWNSCALE: immediately limit image size to max 500x500 to prevent DullRazor & cv2 from causing OOM
         pil_img.thumbnail((500, 500))
         img_np = np.array(pil_img)
+        pil_img = None
 
         # Run 3-stage skin validation & quality guardrails unless user explicitly forces clinical scan
         if not force_scan:
@@ -831,25 +884,35 @@ async def predict(
         if model is None:
             raise HTTPException(status_code=500, detail="Model not loaded on server.")
 
+        orig_thumb_data_url = _build_compact_thumbnail_data_url(img_np)
         preprocessed_img = preprocess_smartphone_lesion(img_np)
+        img_np = None
         clean_img = apply_dull_razor(preprocessed_img)
+        preprocessed_img = None
         resized = cv2.resize(clean_img, (224, 224))
         base_tensor = resized.astype(np.float32) / 255.0
+        resized = None
         meta_vec = vectorize_metadata(age, sex, localization)
 
         # To prevent Out-Of-Memory (OOM) crashes on Render, use a single image instead of a batch of 5.
-        single_img_tensor = np.expand_dims(base_tensor, axis=0)
-        
-        preds = model.predict({'image_input': single_img_tensor, 'metadata_input': meta_vec}, verbose=0)
+        img_tensor = np.expand_dims(base_tensor, axis=0)
+        base_tensor = None
+
+        preds = model.predict({'image_input': img_tensor, 'metadata_input': meta_vec}, verbose=0)
         mean_preds = calibrate_softmax_temperature(preds[0], temperature=0.65)
+        preds = None
 
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
 
-        gradcam_overlay = generate_multimodal_gradcam(
-            model, single_img_tensor, meta_vec, pred_idx, clean_img
+        overlay = generate_multimodal_gradcam(
+            model, img_tensor, meta_vec, pred_idx, clean_img
         )
+        gradcam_overlay = overlay
+        clean_img = None
+        img_tensor = None
+        meta_vec = None
 
         breakdown = []
         for i, c in enumerate(CLASSES):
@@ -881,8 +944,7 @@ async def predict(
             _persist_scan_to_supabase,
             user_id=user_id,
             scan_code=scan_code,
-            original_bytes=contents,
-            original_content_type=image.content_type or "image/jpeg",
+            original_thumb_data_url=orig_thumb_data_url,
             gradcam_data_url=gradcam_overlay,
             localization=localization,
             duration=duration,
@@ -925,6 +987,12 @@ async def predict(
         import traceback
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"error": str(e), "detail": "Prediction failed"})
+    finally:
+        del contents, pil_img, img_np, preprocessed_img, clean_img, resized, base_tensor, img_tensor, meta_vec, preds, mean_preds, heatmap, overlay
+        gc.collect()
+        _torch_mod = sys.modules.get("torch")
+        if _torch_mod is not None and hasattr(_torch_mod, "cuda") and _torch_mod.cuda.is_available():
+            _torch_mod.cuda.empty_cache()
 
 
 # ----------------- Clinical Chatbot (OpenAI gpt-4o-mini) -----------------
@@ -1448,29 +1516,31 @@ async def get_user_scans(user_id: str):
     valid_uuid = _parse_uuid(user_id)
     if not valid_uuid:
         return {"scans": []}
-    if supabase is None:
+    if not supabase_connected or rest_get_rows is None:
         return {"scans": []}
 
     def _fetch_rows():
-        try:
-            resp = (
-                supabase.table("scans")
-                .select("*")
-                .eq("user_id", valid_uuid)
-                .order("created_at", desc=True)
-                .limit(50)
-                .execute()
+        rows, err = rest_get_rows(
+            "scans",
+            {
+                "select": "*",
+                "user_id": f"eq.{valid_uuid}",
+                "order": "created_at.desc",
+                "limit": "50",
+            },
+        )
+        if err:
+            rows, err = rest_get_rows(
+                "scans",
+                {
+                    "select": "*",
+                    "user_id": f"eq.{valid_uuid}",
+                    "limit": "50",
+                },
             )
-            return resp.data or []
-        except Exception:
-            resp = (
-                supabase.table("scans")
-                .select("*")
-                .eq("user_id", valid_uuid)
-                .limit(50)
-                .execute()
-            )
-            return resp.data or []
+        if err:
+            raise RuntimeError(err)
+        return rows
 
     try:
         rows = await asyncio.to_thread(_fetch_rows)
@@ -1482,18 +1552,20 @@ async def get_user_scans(user_id: str):
 
 @app.delete("/scans/{scan_id}")
 async def delete_user_scan(scan_id: str):
-    if supabase is None:
+    if not supabase_connected or rest_delete_rows is None:
         return {"deleted": False, "scan_id": scan_id, "detail": "Supabase not configured."}
 
     valid_uuid = _parse_uuid(scan_id)
 
     def _delete_row():
         if valid_uuid:
-            resp = supabase.table("scans").delete().eq("id", valid_uuid).execute()
-            if resp.data:
-                return len(resp.data)
-        resp = supabase.table("scans").delete().eq("scan_code", scan_id).execute()
-        return len(resp.data or [])
+            deleted_rows, err = rest_delete_rows("scans", {"id": f"eq.{valid_uuid}"})
+            if not err and deleted_rows:
+                return len(deleted_rows)
+        deleted_rows, err = rest_delete_rows("scans", {"scan_code": f"eq.{scan_id}"})
+        if err:
+            raise RuntimeError(err)
+        return len(deleted_rows)
 
     try:
         deleted_count = await asyncio.to_thread(_delete_row)

@@ -175,6 +175,7 @@ export default function VerifyScreen({
       phone: contact.includes('@') ? pendingUser?.phone || null : contact,
       district: pendingUser?.district || 'colombo',
       role: pendingUser?.role || 'Patient',
+      preferred_lang: lang,
     };
 
     try {

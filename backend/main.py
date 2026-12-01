@@ -21,12 +21,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from openai import OpenAI
 
 try:
-    from supabase_client import supabase
+    from supabase_client import supabase, supabase_init_error
 except ImportError:
     try:
-        from backend.supabase_client import supabase
+        from backend.supabase_client import supabase, supabase_init_error
     except ImportError:
         supabase = None
+        supabase_init_error = "supabase_client import failed"
 
 try:
     from gtts import gTTS
@@ -470,13 +471,22 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
 
 # ----------------- API Endpoints -----------------
 @app.get("/")
-def health_check():
+def root_health_check():
     return {
         "status": "online",
+        "supabase_connected": bool(supabase is not None),
         "diagnostic_model_loaded": model is not None,
         "gatekeeper_loaded": gatekeeper_model is not None,
         "openai_active": openai_client is not None,
         "gemini_fallback_active": gemini_client is not None,
+    }
+
+
+@app.get("/health")
+def health_check():
+    return {
+        "status": "ok",
+        "supabase_connected": bool(supabase is not None),
     }
 
 
@@ -563,15 +573,20 @@ def _upsert_supabase_profile(
     phone: Optional[str] = None,
     district: Optional[str] = None,
     role: Optional[str] = None,
+    preferred_lang: Optional[str] = "en",
     is_verified: bool = True,
-) -> Optional[dict]:
+) -> tuple[Optional[dict], Optional[str]]:
     if supabase is None:
-        return None
+        return None, supabase_init_error or "Supabase client is not initialized"
 
     clean_email = (email or "").strip().lower() or None
     clean_phone = (phone or "").strip() or None
     if not clean_email and not clean_phone:
-        return None
+        return None, "Either email or phone is required"
+
+    clean_lang = (preferred_lang or "en").strip().lower()
+    if clean_lang not in ("en", "si", "ta"):
+        clean_lang = "en"
 
     try:
         existing = None
@@ -590,7 +605,11 @@ def _upsert_supabase_profile(
         )
 
         if existing:
-            update_payload = {"is_verified": bool(is_verified)}
+            # Only exact columns: full_name, email, phone, district, role, preferred_lang, is_verified
+            update_payload = {
+                "preferred_lang": clean_lang,
+                "is_verified": bool(is_verified),
+            }
             if (full_name or "").strip():
                 update_payload["full_name"] = full_name.strip()
             if clean_email:
@@ -603,21 +622,27 @@ def _upsert_supabase_profile(
                 update_payload["role"] = role.strip()
 
             resp = supabase.table("profiles").update(update_payload).eq("id", existing["id"]).execute()
-            return resp.data[0] if resp.data else {**existing, **update_payload}
+            saved = resp.data[0] if resp.data else {**existing, **update_payload}
+            return saved, None
 
+        # Only exact columns: id, full_name, email, phone, district, role, preferred_lang, is_verified
+        profile_uuid = str(uuid.uuid4())
         insert_payload = {
+            "id": profile_uuid,
             "full_name": inferred_name,
             "email": clean_email,
             "phone": clean_phone,
             "district": (district or "colombo").strip().lower(),
             "role": (role or "Patient").strip(),
+            "preferred_lang": clean_lang,
             "is_verified": bool(is_verified),
         }
-        resp = supabase.table("profiles").insert(insert_payload).execute()
-        return resp.data[0] if resp.data else None
+        resp = supabase.table("profiles").upsert(insert_payload, on_conflict="id").execute()
+        saved = resp.data[0] if resp.data else insert_payload
+        return saved, None
     except Exception as exc:
         print(f"⚠️ Supabase profile upsert error: {exc}")
-        return None
+        return None, str(exc)
 
 
 def _decode_data_url(data_url: Optional[str]) -> tuple[Optional[bytes], str, str]:
@@ -648,6 +673,20 @@ def _upload_scan_bytes(storage_path: str, file_bytes: bytes, content_type: str) 
         public_url = bucket.get_public_url(storage_path)
         return public_url if isinstance(public_url, str) else None
     except Exception as exc:
+        if "not found" in str(exc).lower() or "404" in str(exc):
+            try:
+                supabase.storage.create_bucket(SCAN_STORAGE_BUCKET, options={"public": True})
+                bucket = supabase.storage.from_(SCAN_STORAGE_BUCKET)
+                bucket.upload(
+                    storage_path,
+                    file_bytes,
+                    file_options={"content-type": content_type, "upsert": "true"},
+                )
+                public_url = bucket.get_public_url(storage_path)
+                return public_url if isinstance(public_url, str) else None
+            except Exception as bucket_exc:
+                print(f"⚠️ Supabase storage bucket create/upload error ({storage_path}): {bucket_exc}")
+                return None
         print(f"⚠️ Supabase storage upload error ({storage_path}): {exc}")
         return None
 
@@ -672,9 +711,9 @@ def _persist_scan_to_supabase(
     risk_level: str,
     clinical_red_flags: list,
     class_probabilities: list,
-) -> tuple[Optional[str], Optional[str], Optional[str]]:
+) -> tuple[Optional[str], Optional[str], Optional[str], bool, Optional[str]]:
     if supabase is None:
-        return None, None, None
+        return None, None, None, False, (supabase_init_error or "Supabase client is not initialized")
 
     valid_user_id = _parse_uuid(user_id)
     folder = valid_user_id or "anonymous"
@@ -694,54 +733,71 @@ def _persist_scan_to_supabase(
         else None
     )
 
+    conf_float = float(round(float(confidence), 2))
     summary_text = (
-        f"{top_condition} [{pred_code}] ({round(confidence, 2)}%) — {risk_level}. "
+        f"{top_condition} [{pred_code}] ({conf_float}%) — {risk_level}. "
         f"Site: {localization}, Duration: {duration}."
     )
 
+    clean_probs = [
+        {
+            "code": str(item.get("code", "")),
+            "label": str(item.get("label", "")),
+            "risk": str(item.get("risk", "")),
+            "probability": float(item.get("probability", 0.0)),
+        }
+        for item in (class_probabilities or [])[:5]
+    ]
+
+    scan_uuid = str(uuid.uuid4())
+    # Only exact columns: id, user_id, scan_code, anatomical_site, duration, symptoms,
+    # original_image_url, gradcam_image_url, top_condition, confidence_score,
+    # risk_tier, abcde_flags, clinical_summary
     row_payload = {
+        "id": scan_uuid,
         "user_id": valid_user_id,
-        "scan_code": scan_code,
-        "anatomical_site": localization,
-        "duration": duration,
+        "scan_code": str(scan_code),
+        "anatomical_site": str(localization or "unknown"),
+        "duration": str(duration or "Less than 1 month"),
         "symptoms": {
-            "age": age,
-            "sex": sex,
+            "age": float(age),
+            "sex": str(sex or "unknown"),
             "isEvolving": bool(is_evolving),
             "isBleeding": bool(is_bleeding),
             "isItchy": bool(is_itchy),
-            "code": pred_code,
-            "class_probabilities": class_probabilities[:5],
+            "code": str(pred_code),
+            "class_probabilities": clean_probs,
         },
         "original_image_url": orig_url,
         "gradcam_image_url": gradcam_url,
-        "top_condition": top_condition,
-        "confidence_score": round(confidence, 2),
-        "risk_tier": risk_level,
-        "abcde_flags": clinical_red_flags,
+        "top_condition": str(top_condition),
+        "confidence_score": conf_float,
+        "risk_tier": str(risk_level),
+        "abcde_flags": [str(f) for f in (clinical_red_flags or [])],
         "clinical_summary": summary_text,
     }
 
     try:
         resp = supabase.table("scans").insert(row_payload).execute()
         inserted = resp.data[0] if resp.data else None
-        return (inserted.get("id") if inserted else None), orig_url, gradcam_url
+        return (inserted.get("id") if inserted else scan_uuid), orig_url, gradcam_url, True, None
     except Exception as exc:
         # Handle if clinical_summary column is JSONB instead of TEXT
         if "json" in str(exc).lower():
             try:
                 row_payload["clinical_summary"] = {
                     "text": summary_text,
-                    "code": pred_code,
-                    "class_probabilities": class_probabilities[:5],
+                    "code": str(pred_code),
+                    "class_probabilities": clean_probs,
                 }
                 resp = supabase.table("scans").insert(row_payload).execute()
                 inserted = resp.data[0] if resp.data else None
-                return (inserted.get("id") if inserted else None), orig_url, gradcam_url
+                return (inserted.get("id") if inserted else scan_uuid), orig_url, gradcam_url, True, None
             except Exception as inner_exc:
                 print(f"⚠️ Supabase scan insert retry error: {inner_exc}")
+                return None, orig_url, gradcam_url, False, str(inner_exc)
         print(f"⚠️ Supabase scan insert error: {exc}")
-        return None, orig_url, gradcam_url
+        return None, orig_url, gradcam_url, False, str(exc)
 
 
 @app.post("/predict")
@@ -821,7 +877,7 @@ async def predict(
         top_diagnosis = "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name']
         scan_code = f"HLR-{int(time.time() * 1000)}-{secrets.token_hex(2).upper()}"
 
-        scan_id, original_image_url, gradcam_image_url = await asyncio.to_thread(
+        scan_id, original_image_url, gradcam_image_url, db_saved, db_error = await asyncio.to_thread(
             _persist_scan_to_supabase,
             user_id=user_id,
             scan_code=scan_code,
@@ -848,6 +904,8 @@ async def predict(
             "scan_code": scan_code,
             "original_image_url": original_image_url,
             "gradcam_image_url": gradcam_image_url,
+            "db_saved": db_saved,
+            "db_error": db_error,
             "prediction": {
                 "code": top_code,
                 "diagnosis": top_diagnosis,
@@ -1164,6 +1222,8 @@ class VerifyOTPRequest(BaseModel):
     phone: Optional[str] = None
     district: Optional[str] = None
     role: Optional[str] = None
+    preferred_lang: Optional[str] = None
+    lang: Optional[str] = None
 
 
 class LoginRequest(BaseModel):
@@ -1175,6 +1235,8 @@ class LoginRequest(BaseModel):
     name: Optional[str] = None
     district: Optional[str] = None
     role: Optional[str] = None
+    preferred_lang: Optional[str] = None
+    lang: Optional[str] = None
 
 
 def _send_email_otp(recipient: str, code: str, user_name: str = "") -> bool:
@@ -1220,6 +1282,7 @@ async def send_otp(req: SendOTPRequest):
         "full_name": (req.name or "").strip(),
         "district": (req.district or "colombo").strip().lower(),
         "role": (req.role or "Patient").strip(),
+        "preferred_lang": (req.lang or "en").strip().lower(),
     }
 
     sent_via_smtp = False
@@ -1263,14 +1326,16 @@ async def verify_otp(req: VerifyOTPRequest):
     full_name = (req.full_name or req.name or record.get("full_name") or "").strip()
     district = (req.district or record.get("district") or "colombo").strip().lower()
     role = (req.role or record.get("role") or "Patient").strip()
+    preferred_lang = (req.preferred_lang or req.lang or record.get("preferred_lang") or "en").strip().lower()
 
-    profile = await asyncio.to_thread(
+    profile, db_error = await asyncio.to_thread(
         _upsert_supabase_profile,
         full_name=full_name,
         email=clean_email,
         phone=clean_phone,
         district=district,
         role=role,
+        preferred_lang=preferred_lang,
         is_verified=True,
     )
 
@@ -1279,6 +1344,8 @@ async def verify_otp(req: VerifyOTPRequest):
         "contact": contact,
         "id": profile.get("id") if profile else None,
         "profile": profile,
+        "db_saved": profile is not None,
+        "db_error": db_error,
     }
 
 
@@ -1306,13 +1373,15 @@ async def auth_login(req: LoginRequest):
         else:
             inferred_role = "Patient"
 
-    profile = await asyncio.to_thread(
+    preferred_lang = (req.preferred_lang or req.lang or "en").strip().lower()
+    profile, db_error = await asyncio.to_thread(
         _upsert_supabase_profile,
         full_name=full_name,
         email=clean_email,
         phone=clean_phone,
         district=req.district or "colombo",
         role=inferred_role,
+        preferred_lang=preferred_lang,
         is_verified=True,
     )
 
@@ -1320,6 +1389,8 @@ async def auth_login(req: LoginRequest):
     return {
         "authenticated": True,
         "id": profile_id,
+        "db_saved": profile is not None,
+        "db_error": db_error,
         "user": {
             "id": profile_id,
             "name": (profile.get("full_name") if profile else None) or full_name,
@@ -1328,6 +1399,7 @@ async def auth_login(req: LoginRequest):
             "phone": (profile.get("phone") if profile else None) or clean_phone,
             "district": (profile.get("district") if profile else None) or (req.district or "colombo"),
             "role": (profile.get("role") if profile else None) or inferred_role,
+            "preferred_lang": (profile.get("preferred_lang") if profile else None) or preferred_lang,
             "is_verified": True,
         },
     }

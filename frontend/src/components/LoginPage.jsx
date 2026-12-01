@@ -97,6 +97,7 @@ export default function LoginPage({
           full_name: fallbackUser.name,
           district: fallbackUser.district,
           role: fallbackUser.role,
+          preferred_lang: lang,
         }),
         signal: controller?.signal,
       });

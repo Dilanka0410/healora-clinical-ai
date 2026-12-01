@@ -1,6 +1,16 @@
+import os
+
+# Minimize OpenMP / BLAS / TensorFlow / PyTorch thread pools BEFORE importing cv2, numpy, or ML frameworks
+# (Default multi-core thread pools consume ~80-120MB extra RSS inside Render containers)
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+os.environ["TF_NUM_INTRAOP_THREADS"] = "1"
+os.environ["TF_NUM_INTEROP_THREADS"] = "1"
+
 import gc
 import io
-import os
 import re
 import sys
 import uuid
@@ -8,10 +18,19 @@ import time
 import secrets
 import smtplib
 import asyncio
+from contextlib import nullcontext
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional, List
+
+try:
+    import torch
+    torch.set_num_threads(1)
+except ImportError:
+    torch = None
+
 import cv2
+cv2.setNumThreads(1)
 import base64
 import numpy as np
 from PIL import Image
@@ -58,6 +77,11 @@ try:
     import keras
     import tensorflow as tf
     from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
+    try:
+        tf.config.threading.set_intra_op_parallelism_threads(1)
+        tf.config.threading.set_inter_op_parallelism_threads(1)
+    except Exception:
+        pass
     TF_AVAILABLE = True
 except ImportError as e:
     keras = None
@@ -263,7 +287,9 @@ def validate_skin_stage3_semantic_ood(img_rgb: np.ndarray) -> None:
 
     img_resized = cv2.resize(img_rgb, (224, 224))
     x = preprocess_input(np.expand_dims(img_resized.astype(np.float32), axis=0))
-    preds = gatekeeper_model.predict(x, verbose=0)
+    ctx = torch.no_grad() if torch is not None else nullcontext()
+    with ctx:
+        preds = gatekeeper_model(x, training=False).numpy()
     _, raw_label, prob = decode_predictions(preds, top=1)[0][0]
 
     label = raw_label.lower()
@@ -838,6 +864,28 @@ def _persist_scan_to_supabase(
         return None, orig_url, gradcam_url, False, str(exc)
 
 
+save_scan_record = _persist_scan_to_supabase
+
+
+def _get_process_rss_mb() -> Optional[float]:
+    """Read current process RSS in MB on Linux (/proc/self/status) without extra dependencies."""
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8") as proc_file:
+            for line in proc_file:
+                if line.startswith("VmRSS:"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        return float(parts[1]) / 1024.0
+    except Exception:
+        pass
+    try:
+        import resource
+        usage_kb = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        return usage_kb / 1024.0 if usage_kb > 0 else None
+    except Exception:
+        return None
+
+
 @app.post("/predict")
 async def predict(
     image: UploadFile = File(...),
@@ -855,22 +903,29 @@ async def predict(
     pil_img = None
     img_np = None
     preprocessed_img = None
-    clean_img = None
+    img_cv = None
     resized = None
     base_tensor = None
-    img_tensor = None
+    input_tensor = None
     meta_vec = None
     preds = None
     mean_preds = None
-    heatmap = None
+    cam = None
     overlay = None
+    gradcam_overlay = None
     try:
         contents = await image.read()
-        pil_img = Image.open(io.BytesIO(contents)).convert("RGB")
-        contents = None  # Free raw upload bytes immediately to keep Render RAM low
+        pil_img = Image.open(io.BytesIO(contents))
+        try:
+            # Decode JPEGs at reduced DCT scale first so 4000x3000 smartphone photos don't spike RAM
+            pil_img.draft("RGB", (512, 512))
+        except Exception:
+            pass
+        pil_img = pil_img.convert("RGB")
+        contents = None  # Free raw upload bytes immediately
 
-        # AGGRESSIVE DOWNSCALE: immediately limit image size to max 500x500 to prevent DullRazor & cv2 from causing OOM
-        pil_img.thumbnail((500, 500))
+        # Immediately cap dimensions to max 512x512 before ROI cropping, CLAHE, Gatekeeper, or Diagnostic pass
+        pil_img.thumbnail((512, 512), Image.Resampling.BILINEAR)
         img_np = np.array(pil_img)
         pil_img = None
 
@@ -887,32 +942,27 @@ async def predict(
         orig_thumb_data_url = _build_compact_thumbnail_data_url(img_np)
         preprocessed_img = preprocess_smartphone_lesion(img_np)
         img_np = None
-        clean_img = apply_dull_razor(preprocessed_img)
+        img_cv = apply_dull_razor(preprocessed_img)
         preprocessed_img = None
-        resized = cv2.resize(clean_img, (224, 224))
-        base_tensor = resized.astype(np.float32) / 255.0
+        resized = cv2.resize(img_cv, (224, 224))
+        base_tensor = resized.astype(np.float32)
+        base_tensor /= 255.0
         resized = None
         meta_vec = vectorize_metadata(age, sex, localization)
 
-        # To prevent Out-Of-Memory (OOM) crashes on Render, use a single image instead of a batch of 5.
-        img_tensor = np.expand_dims(base_tensor, axis=0)
+        # Single-image tensor with direct forward pass (avoids tf.data.Dataset overhead per request)
+        input_tensor = np.expand_dims(base_tensor, axis=0)
         base_tensor = None
 
-        preds = model.predict({'image_input': img_tensor, 'metadata_input': meta_vec}, verbose=0)
+        no_grad_ctx = torch.no_grad() if torch is not None else nullcontext()
+        with no_grad_ctx:
+            preds = model({'image_input': input_tensor, 'metadata_input': meta_vec}, training=False).numpy()
         mean_preds = calibrate_softmax_temperature(preds[0], temperature=0.65)
         preds = None
 
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
-
-        overlay = generate_multimodal_gradcam(
-            model, img_tensor, meta_vec, pred_idx, clean_img
-        )
-        gradcam_overlay = overlay
-        clean_img = None
-        img_tensor = None
-        meta_vec = None
 
         breakdown = []
         for i, c in enumerate(CLASSES):
@@ -940,12 +990,13 @@ async def predict(
         top_diagnosis = "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name']
         scan_code = f"HLR-{int(time.time() * 1000)}-{secrets.token_hex(2).upper()}"
 
+        # Persist scan record to Supabase BEFORE Grad-CAM so DB write succeeds even under tight Render RAM
         scan_id, original_image_url, gradcam_image_url, db_saved, db_error = await asyncio.to_thread(
-            _persist_scan_to_supabase,
+            save_scan_record,
             user_id=user_id,
             scan_code=scan_code,
             original_thumb_data_url=orig_thumb_data_url,
-            gradcam_data_url=gradcam_overlay,
+            gradcam_data_url=None,
             localization=localization,
             duration=duration,
             age=age,
@@ -960,6 +1011,42 @@ async def predict(
             clinical_red_flags=clinical_red_flags,
             class_probabilities=breakdown,
         )
+
+        # Skip heavy Grad-CAM when RSS exceeds 420MB on 512MB Render container
+        rss_mb = _get_process_rss_mb()
+        if rss_mb is not None and rss_mb > 420.0:
+            print(f"⚠️ Skipping Grad-CAM to stay within 512MB RAM (RSS={rss_mb:.1f} MB > 420 MB)")
+        else:
+            try:
+                overlay = generate_multimodal_gradcam(
+                    model, input_tensor, meta_vec, pred_idx, img_cv
+                )
+                gradcam_overlay = overlay
+            except Exception as grad_exc:
+                print(f"⚠️ Grad-CAM generation skipped: {grad_exc}")
+                gradcam_overlay = None
+
+        if gradcam_overlay and db_saved and scan_id and rest_patch_rows is not None:
+            try:
+                _, patch_err = await asyncio.to_thread(
+                    rest_patch_rows,
+                    "scans",
+                    {"id": f"eq.{scan_id}"},
+                    {"gradcam_image_url": gradcam_overlay},
+                )
+                if not patch_err:
+                    gradcam_image_url = gradcam_overlay
+            except Exception as patch_exc:
+                print(f"⚠️ Supabase Grad-CAM update skipped: {patch_exc}")
+
+        # Release large intermediate tensors/arrays before building/returning JSON response
+        input_tensor = None
+        meta_vec = None
+        img_cv = None
+        cam = None
+        overlay = None
+        mean_preds = None
+        gc.collect()
 
         return {
             "scan_id": scan_id,
@@ -988,7 +1075,7 @@ async def predict(
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"error": str(e), "detail": "Prediction failed"})
     finally:
-        del contents, pil_img, img_np, preprocessed_img, clean_img, resized, base_tensor, img_tensor, meta_vec, preds, mean_preds, heatmap, overlay
+        del contents, pil_img, img_np, preprocessed_img, img_cv, resized, base_tensor, input_tensor, meta_vec, preds, mean_preds, cam, overlay
         gc.collect()
         _torch_mod = sys.modules.get("torch")
         if _torch_mod is not None and hasattr(_torch_mod, "cuda") and _torch_mod.cuda.is_available():

@@ -3,11 +3,23 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+const hasValidConfig =
+  Boolean(supabaseUrl && supabaseAnonKey) &&
+  /^https?:\/\//i.test(supabaseUrl) &&
+  !supabaseUrl.includes('your-project-ref') &&
+  supabaseAnonKey !== 'your-supabase-anon-key';
 
-export const supabase = isSupabaseConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey)
-  : null;
+let initializedClient = null;
+if (hasValidConfig) {
+  try {
+    initializedClient = createClient(supabaseUrl, supabaseAnonKey);
+  } catch {
+    initializedClient = null;
+  }
+}
+
+export const isSupabaseConfigured = Boolean(initializedClient);
+export const supabase = initializedClient;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,12 +58,12 @@ export async function saveScanToSupabase({
   duration,
 }) {
   if (!supabase || !predictionData?.prediction) {
-    return { saved: false, record: null, error: 'Supabase client is not configured' };
+    return { saved: false, record: null, error: null };
   }
 
   const userId = await resolveActiveSupabaseUserId(user);
-  if (!userId) {
-    return { saved: false, record: null, error: 'No logged-in Supabase user ID' };
+  if (!isValidUuid(userId)) {
+    return { saved: false, record: null, error: null };
   }
 
   const pred = predictionData.prediction;
@@ -94,14 +106,12 @@ export async function saveScanToSupabase({
       .single();
 
     if (error) {
-      console.warn('Supabase scan insert failed:', error.message);
       return { saved: false, record: null, error: error.message };
     }
 
     return { saved: true, record: data, error: null };
-  } catch (err) {
-    console.warn('Supabase scan insert exception:', err?.message || err);
-    return { saved: false, record: null, error: err?.message || 'Insert failed' };
+  } catch {
+    return { saved: false, record: null, error: null };
   }
 }
 
@@ -110,12 +120,12 @@ export async function saveScanToSupabase({
  */
 export async function fetchUserScansFromSupabase(fallbackUser = null) {
   if (!supabase) {
-    return { rows: null, error: 'Supabase client is not configured' };
+    return { rows: null, error: null };
   }
 
   const userId = await resolveActiveSupabaseUserId(fallbackUser);
-  if (!userId) {
-    return { rows: [], error: null };
+  if (!isValidUuid(userId)) {
+    return { rows: null, error: null };
   }
 
   try {
@@ -126,14 +136,12 @@ export async function fetchUserScansFromSupabase(fallbackUser = null) {
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.warn('Supabase scan fetch failed:', error.message);
       return { rows: null, error: error.message };
     }
 
     return { rows: Array.isArray(data) ? data : [], error: null };
-  } catch (err) {
-    console.warn('Supabase scan fetch exception:', err?.message || err);
-    return { rows: null, error: err?.message || 'Fetch failed' };
+  } catch {
+    return { rows: null, error: null };
   }
 }
 

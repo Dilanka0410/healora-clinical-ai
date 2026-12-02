@@ -338,12 +338,23 @@ export default function App() {
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
     } catch {
-      // Fallback: strip image previews if localStorage quota is exceeded
-      const compact = items.map((entry) => ({ ...entry, imagePreview: null }));
+      // Fallback 1: strip embedded image/heatmap base64 strings if localStorage quota is tight
+      const compact = items.map((entry) => ({
+        ...entry,
+        imagePreview: entry.imagePreview?.startsWith('http') ? entry.imagePreview : null,
+        heatmapOverlay: null,
+        gradcamImageUrl: entry.gradcamImageUrl?.startsWith('http') ? entry.gradcamImageUrl : null,
+        originalImageUrl: entry.originalImageUrl?.startsWith('http') ? entry.originalImageUrl : null,
+      }));
       try {
         localStorage.setItem(HISTORY_KEY, JSON.stringify(compact));
       } catch {
-        // ignore storage failure
+        // Fallback 2: keep most recent 12 compact entries
+        try {
+          localStorage.setItem(HISTORY_KEY, JSON.stringify(compact.slice(0, 12)));
+        } catch {
+          // ignore storage failure
+        }
       }
     }
   };
@@ -370,7 +381,7 @@ export default function App() {
       ? { id: userIdOverride }
       : currentUserRef.current;
     const targetUserId = await resolveActiveSupabaseUserId(fallbackUser);
-    if (!targetUserId) return;
+    if (!isValidUuid(targetUserId)) return;
 
     setIsRefreshingHistory(true);
     try {
@@ -396,6 +407,10 @@ export default function App() {
         }));
       }
 
+      if (!Array.isArray(normalizedRemote) || normalizedRemote.length === 0) {
+        return;
+      }
+
       setHistoryList((prev) => {
         const remoteKeys = new Set(
           normalizedRemote.flatMap((s) => [s.id, s.refId, s.scan_code].filter(Boolean))
@@ -411,7 +426,7 @@ export default function App() {
         return merged;
       });
     } catch {
-      // Ignore network error; keep cached local history
+      // Ignore network/RLS error; keep cached localStorage history
     } finally {
       setIsRefreshingHistory(false);
     }
@@ -431,12 +446,16 @@ export default function App() {
       return remaining;
     });
 
-    if (targetScanId && (typeof navigator === 'undefined' || navigator.onLine)) {
+    if (
+      targetScanId &&
+      (entry.scanId || isValidUuid(targetScanId)) &&
+      (typeof navigator === 'undefined' || navigator.onLine)
+    ) {
       if (isSupabaseConfigured && supabase && isValidUuid(targetScanId)) {
         try {
           await supabase.from('scans').delete().eq('id', targetScanId);
         } catch {
-          // Ignore network error on direct Supabase delete
+          // Ignore network/RLS error on direct Supabase delete
         }
       }
       try {
@@ -563,19 +582,24 @@ export default function App() {
             1000 + Math.random() * 9000
           )}`;
           const persistentThumb = await createThumbnailDataUrl(item.imageDataUrl, 180);
-          const supaRes = await saveScanToSupabase({
-            user: item.userId ? { id: item.userId } : currentUserRef.current,
-            predictionData: data,
-            age: item.age ?? 45,
-            sex: item.sex || 'unknown',
-            loc: item.loc || 'unknown',
-            duration: item.duration || 'Less than 1 month',
-          });
-          const supabaseRecord = supaRes?.saved ? supaRes.record : null;
+          let supabaseRecord = null;
+          try {
+            const supaRes = await saveScanToSupabase({
+              user: item.userId ? { id: item.userId } : currentUserRef.current,
+              predictionData: data,
+              age: item.age ?? 45,
+              sex: item.sex || 'unknown',
+              loc: item.loc || 'unknown',
+              duration: item.duration || 'Less than 1 month',
+            });
+            supabaseRecord = supaRes?.saved ? supaRes.record : null;
+          } catch {
+            supabaseRecord = null;
+          }
           const resolvedScanId = supabaseRecord?.id || data?.scan_id || null;
 
           const newEntry = {
-            id: resolvedScanId || item.patientId || `PAT-OFF-${item.queueId.slice(-4)}`,
+            id: resolvedScanId || uniqueRefId,
             scanId: resolvedScanId,
             userId: supabaseRecord?.user_id || currentUserRef.current?.id || null,
             refId: data?.scan_code || uniqueRefId,

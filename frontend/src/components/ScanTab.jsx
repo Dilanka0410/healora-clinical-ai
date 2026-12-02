@@ -521,34 +521,17 @@ export default function ScanTab({
     // Build persistent thumbnail for localStorage scan history
     const persistentThumb = await createThumbnailDataUrl(preview, 180);
 
-    // Insert scan record directly into Supabase `scans` table after POST /predict succeeds
-    let supabaseRecord = null;
-    if (!isFallback) {
-      const supaRes = await saveScanToSupabase({
-        user: currentUser,
-        predictionData: data,
-        clinicalNotes: clinicianNotes,
-        age,
-        sex,
-        loc,
-        duration,
-      });
-      if (supaRes?.saved && supaRes.record) {
-        supabaseRecord = supaRes.record;
-      }
-    }
-
-    const resolvedScanId = supabaseRecord?.id || data?.scan_id || null;
-    const newEntry = {
-      id: resolvedScanId || patientId,
+    const resolvedScanId = data?.scan_id || null;
+    const baseEntry = {
+      id: resolvedScanId || uniqueRefId,
       scanId: resolvedScanId,
-      userId: supabaseRecord?.user_id || currentUser?.id || null,
+      userId: currentUser?.id || null,
       refId: uniqueRefId,
       scan_code: data?.scan_code || uniqueRefId,
       date: now.toLocaleDateString('en-CA'),
       formattedTimestamp: scanTimestamp,
       timestamp: Date.now(),
-      createdAt: supabaseRecord?.created_at || now.toISOString(),
+      createdAt: now.toISOString(),
       age,
       sex,
       loc,
@@ -562,18 +545,49 @@ export default function ScanTab({
       symptomEscalated: Boolean(data.prediction.symptom_escalated),
       clinicalRedFlags: data.clinical_red_flags || [],
       classProbabilities: data.class_probabilities || [],
-      clinicalNotes: supabaseRecord?.clinical_notes || clinicianNotes || '',
+      clinicalNotes: clinicianNotes || '',
       originalImageUrl: data?.original_image_url || null,
-      gradcamImageUrl: supabaseRecord?.gradcam_image || data?.gradcam_image_url || null,
+      gradcamImageUrl: data?.gradcam_image_url || null,
       imagePreview: data?.original_image_url || persistentThumb || (preview?.startsWith('http') ? preview : null),
-      heatmapOverlay: supabaseRecord?.gradcam_image || data?.gradcam_image_url || data?.heatmap_overlay || null,
+      heatmapOverlay: data?.gradcam_image_url || data?.heatmap_overlay || null,
     };
 
-    onSaveHistoryEntry?.(newEntry);
+    // Always save immediately to localStorage history so UI persists reliably even without Supabase
+    onSaveHistoryEntry?.(baseEntry);
 
     setTimeout(() => {
       resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 150);
+
+    // Optional background Supabase sync (fails silently if env vars or RLS are unconfigured)
+    if (!isFallback) {
+      saveScanToSupabase({
+        user: currentUser,
+        predictionData: data,
+        clinicalNotes: clinicianNotes,
+        age,
+        sex,
+        loc,
+        duration,
+      })
+        .then((supaRes) => {
+          if (supaRes?.saved && supaRes.record) {
+            onSaveHistoryEntry?.({
+              ...baseEntry,
+              id: supaRes.record.id || baseEntry.id,
+              scanId: supaRes.record.id || baseEntry.scanId,
+              userId: supaRes.record.user_id || baseEntry.userId,
+              createdAt: supaRes.record.created_at || baseEntry.createdAt,
+              clinicalNotes: supaRes.record.clinical_notes || baseEntry.clinicalNotes,
+              gradcamImageUrl: supaRes.record.gradcam_image || baseEntry.gradcamImageUrl,
+              heatmapOverlay: supaRes.record.gradcam_image || baseEntry.heatmapOverlay,
+            });
+          }
+        })
+        .catch(() => {
+          // Silently ignore Supabase errors; localStorage already holds the record
+        });
+    }
   };
 
   const submitDiagnostic = async (forceScan = false) => {

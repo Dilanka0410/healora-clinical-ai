@@ -420,113 +420,16 @@ def is_everyday_object_or_scene(img_np: np.ndarray) -> tuple[bool, str]:
         gc.collect()
 
 
-def _detect_lesion_bounding_box(image_np: np.ndarray) -> Optional[tuple[int, int, int, int]]:
-    """
-    Detect the primary pigmented/erythematous lesion bounding box (x, y, w, h)
-    using LAB skin-background contrast + morphological filtering.
-    """
-    h, w = image_np.shape[:2]
-    if h < 96 or w < 96:
-        return None
-
-    lab = cv2.cvtColor(image_np, cv2.COLOR_RGB2LAB).astype(np.float32)
-    l_ch, a_ch, b_ch = lab[:, :, 0], lab[:, :, 1], lab[:, :, 2]
-
-    # Sample outer 8% skin border (excluding extreme vignette/glare pixels) to estimate healthy skin tone
-    margin_y = max(4, int(round(h * 0.08)))
-    margin_x = max(4, int(round(w * 0.08)))
-    border_mask = np.zeros((h, w), dtype=bool)
-    border_mask[:margin_y, :] = True
-    border_mask[-margin_y:, :] = True
-    border_mask[:, :margin_x] = True
-    border_mask[:, -margin_x:] = True
-    valid_skin = border_mask & (l_ch > 20.0) & (l_ch < 248.0)
-    if np.count_nonzero(valid_skin) < 32:
-        valid_skin = border_mask
-
-    l_bg = float(np.median(l_ch[valid_skin]))
-    a_bg = float(np.median(a_ch[valid_skin]))
-    b_bg = float(np.median(b_ch[valid_skin]))
-
-    # Combine LAB color contrast (catches both pigmented melanoma and erythematous BCC/AKIEC) + darkness
-    delta_lab = np.sqrt(
-        (l_ch - l_bg) ** 2 + 1.25 * (a_ch - a_bg) ** 2 + 1.15 * (b_ch - b_bg) ** 2
-    )
-    darkness = np.maximum(0.0, l_bg - l_ch)
-    saliency = 0.65 * delta_lab + 0.35 * darkness
-
-    # Suppress outer 3% edge artifacts so frame corners don't skew Otsu
-    edge_y = max(2, int(round(h * 0.03)))
-    edge_x = max(2, int(round(w * 0.03)))
-    saliency[:edge_y, :] = 0.0
-    saliency[-edge_y:, :] = 0.0
-    saliency[:, :edge_x] = 0.0
-    saliency[:, -edge_x:] = 0.0
-
-    sal_max = float(np.max(saliency))
-    if sal_max < 8.0:
-        return None
-
-    sal_u8 = np.clip((saliency / sal_max) * 255.0, 0, 255).astype(np.uint8)
-    sal_blur = cv2.GaussianBlur(sal_u8, (5, 5), 0)
-    _, thresh = cv2.threshold(sal_blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
-    cleaned = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
-    cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_CLOSE, kernel)
-
-    contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
-        return None
-
-    img_area = float(h * w)
-    cx_img, cy_img = w / 2.0, h / 2.0
-    max_dist = float(np.hypot(cx_img, cy_img)) or 1.0
-
-    best_box = None
-    best_score = -1.0
-    for cnt in contours:
-        area = float(cv2.contourArea(cnt))
-        if area < 0.008 * img_area or area > 0.90 * img_area:
-            continue
-        bx, by, bw, bh = cv2.boundingRect(cnt)
-        cx_cnt = bx + bw / 2.0
-        cy_cnt = by + bh / 2.0
-        dist_norm = float(np.hypot(cx_cnt - cx_img, cy_cnt - cy_img)) / max_dist
-        # Favor substantial lesion contours closer to the visual center
-        score = area * max(0.25, 1.0 - 0.75 * dist_norm)
-        if score > best_score:
-            best_score = score
-            best_box = (bx, by, bw, bh)
-
-    return best_box
-
-
 def preprocess_smartphone_lesion(image_np: np.ndarray) -> np.ndarray:
     """
     Two-stage smartphone macro-to-dermoscopy preprocessing:
-    1. Tight Lesion Bounding-Box Crop/Zoom: centers squarely on the detected lesion
-       with a ~22% border margin so surrounding healthy skin does not dilute malignant features.
+    1. Smart Lesion ROI Focus: gentle central 72% crop when wide background skin is detected.
     2. Illumination & Contrast Normalization: mild LAB-space CLAHE (clipLimit=1.8, tileGridSize=(8,8)).
     """
     h, w = image_np.shape[:2]
     roi = image_np
 
-    bbox = _detect_lesion_bounding_box(image_np)
-    if bbox is not None:
-        bx, by, bw, bh = bbox
-        # Keep square aspect ratio with clinical border margin for ABCDE asymmetry/border context
-        side = int(round(max(bw, bh) * 1.44))
-        side = max(side, min(h, w, 128))
-        side = min(side, h, w)
-
-        cx = bx + bw // 2
-        cy = by + bh // 2
-        x0 = max(0, min(w - side, cx - side // 2))
-        y0 = max(0, min(h - side, cy - side // 2))
-        if side < min(h, w) * 0.95:
-            roi = image_np[y0 : y0 + side, x0 : x0 + side]
-    elif h >= 160 and w >= 160:
+    if h >= 160 and w >= 160:
         crop_h = max(112, int(round(h * 0.72)))
         crop_w = max(112, int(round(w * 0.72)))
         y0 = (h - crop_h) // 2
@@ -706,60 +609,6 @@ def health_check():
 async def predict_options():
     return {"status": "ok"}
 
-MALIGNANT_CODES = ("mel", "bcc", "akiec")
-
-
-def apply_malignancy_triage_override(
-    raw_probs: np.ndarray,
-    cal_probs: np.ndarray,
-    *,
-    is_evolving: bool,
-    is_bleeding: bool,
-    is_itchy: bool,
-) -> dict:
-    """
-    Counteract HAM10000 `nv` class-imbalance bias by inspecting raw & calibrated
-    probabilities across all 7 classes (`mel`, `bcc`, `akiec`, `bkl`, `df`, `nv`, `vasc`).
-
-    Triggers clinical triage override when:
-      - Combined malignancy probability (mel + bcc + akiec) >= 0.30, OR
-      - Melanoma (`mel`) probability >= 0.22, OR
-      - Red-flag symptoms (evolving/bleeding/itchy) are present with combined >= 0.22 or mel >= 0.16.
-    """
-    raw_map = {c: float(raw_probs[i]) for i, c in enumerate(CLASSES)}
-    cal_map = {c: float(cal_probs[i]) for i, c in enumerate(CLASSES)}
-
-    raw_mal_sum = raw_map["mel"] + raw_map["bcc"] + raw_map["akiec"]
-    cal_mal_sum = cal_map["mel"] + cal_map["bcc"] + cal_map["akiec"]
-    combined_malignancy = max(raw_mal_sum, cal_mal_sum)
-    mel_prob = max(raw_map["mel"], cal_map["mel"])
-    has_red_flags = bool(is_evolving or is_bleeding or is_itchy)
-
-    override_triggered = (
-        combined_malignancy >= 0.30
-        or mel_prob >= 0.22
-        or (has_red_flags and (combined_malignancy >= 0.22 or mel_prob >= 0.16))
-    )
-
-    suspected_code = max(
-        MALIGNANT_CODES,
-        key=lambda code: max(cal_map[code], raw_map[code]),
-    )
-    # If melanoma specifically crossed its threshold while another malignant class wasn't dominant, prioritize mel
-    if mel_prob >= 0.22 and max(cal_map["mel"], raw_map["mel"]) >= max(cal_map[suspected_code], raw_map[suspected_code]) * 0.85:
-        suspected_code = "mel"
-
-    return {
-        "triggered": bool(override_triggered),
-        "suspected_code": suspected_code,
-        "suspected_idx": CLASSES.index(suspected_code),
-        "suspected_prob_pct": round(max(cal_map[suspected_code], raw_map[suspected_code]) * 100.0, 2),
-        "combined_malignancy_pct": round(combined_malignancy * 100.0, 2),
-        "mel_prob_pct": round(mel_prob * 100.0, 2),
-        "has_red_flags": has_red_flags,
-    }
-
-
 def evaluate_clinical_triage(
     visual_risk: str,
     is_uncertain: bool,
@@ -767,10 +616,8 @@ def evaluate_clinical_triage(
     is_bleeding: bool,
     is_itchy: bool,
     duration: str,
-    malignancy_override: Optional[dict] = None,
-    top_visual_code: str = "",
 ) -> tuple[str, list[str], bool]:
-    """Escalate triage tier and build clinical_red_flags based on ABCDE symptom intake & malignancy sensitivity."""
+    """Escalate triage tier and build clinical_red_flags based on ABCDE symptom intake."""
     red_flags: list[str] = []
     dur = (duration or "").strip()
     prolonged_duration = "more than 6" in dur.lower()
@@ -792,29 +639,10 @@ def evaluate_clinical_triage(
             "Persistent itching or pain reported — clinical symptom correlation advised during specialist review."
         )
 
-    override_active = bool(malignancy_override and malignancy_override.get("triggered"))
-    if override_active and top_visual_code not in ("mel", "bcc"):
-        sus_code = malignancy_override["suspected_code"]
-        sus_name = CLASS_INFO[sus_code]["name"]
-        red_flags.insert(
-            0,
-            (
-                f"Clinical Malignancy Sensitivity Override: Combined malignant probability "
-                f"(mel + bcc + akiec = {malignancy_override['combined_malignancy_pct']}%, "
-                f"mel = {malignancy_override['mel_prob_pct']}%) exceeds safety threshold — "
-                f"highlighting suspected {sus_name} ({sus_code.upper()}) for urgent dermatologist evaluation."
-            ),
-        )
-
     is_low_or_moderate = ("Low" in visual_risk) or ("Moderate" in visual_risk)
-    should_escalate = (
-        (override_active and top_visual_code != "mel")
-        or (is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration)))
-    )
+    should_escalate = is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration))
 
-    if override_active and top_visual_code != "mel":
-        final_risk = "High Risk / Urgent Dermatologist Review"
-    elif should_escalate:
+    if should_escalate:
         final_risk = "High Priority — Urgent Specialist Evaluation"
     elif is_uncertain:
         final_risk = "Inconclusive — Specialist Review Recommended"
@@ -1167,8 +995,7 @@ async def predict(
         preds, cam, meta_features = _run_diagnostic_with_feature_hooks(
             diag_model, input_tensor, meta_vec
         )
-        raw_preds = preds[0].astype(np.float32)
-        mean_preds = calibrate_softmax_temperature(raw_preds, temperature=0.65)
+        mean_preds = calibrate_softmax_temperature(preds[0], temperature=0.65)
         preds = None
         input_tensor = None
         meta_vec = None
@@ -1176,15 +1003,6 @@ async def predict(
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
-
-        malignancy_override = apply_malignancy_triage_override(
-            raw_preds,
-            mean_preds,
-            is_evolving=is_evolving,
-            is_bleeding=is_bleeding,
-            is_itchy=is_itchy,
-        )
-        raw_preds = None
 
         breakdown = []
         for i, c in enumerate(CLASSES):
@@ -1197,7 +1015,7 @@ async def predict(
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
         is_uncertain = confidence < 45.0
-        is_inconclusive = (confidence < 45.0) and not malignancy_override["triggered"]
+        is_inconclusive = confidence < 45.0
         visual_risk = CLASS_INFO[pred_code]['risk']
         risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
             visual_risk=visual_risk,
@@ -1206,26 +1024,10 @@ async def predict(
             is_bleeding=is_bleeding,
             is_itchy=is_itchy,
             duration=duration,
-            malignancy_override=malignancy_override,
-            top_visual_code=pred_code,
         )
 
-        if malignancy_override["triggered"] and pred_code not in ("mel", "bcc"):
-            sus_code = malignancy_override["suspected_code"]
-            top_code = sus_code
-            top_diagnosis = f"Suspected {CLASS_INFO[sus_code]['name']} (Clinical Triage Override)"
-            display_confidence = malignancy_override["suspected_prob_pct"]
-            gradcam_target_idx = malignancy_override["suspected_idx"]
-        elif is_inconclusive:
-            top_code = "unc"
-            top_diagnosis = "Uncertain / Inconclusive"
-            display_confidence = confidence
-            gradcam_target_idx = pred_idx
-        else:
-            top_code = pred_code
-            top_diagnosis = CLASS_INFO[pred_code]['name']
-            display_confidence = confidence
-            gradcam_target_idx = pred_idx
+        top_code = "unc" if is_inconclusive else pred_code
+        top_diagnosis = "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name']
         scan_code = f"HLR-{int(time.time() * 1000)}-{secrets.token_hex(2).upper()}"
 
         # Persist scan record to Supabase BEFORE Grad-CAM so DB write succeeds even under tight Render RAM
@@ -1244,7 +1046,7 @@ async def predict(
             is_itchy=is_itchy,
             top_condition=top_diagnosis,
             pred_code=top_code,
-            confidence=display_confidence,
+            confidence=confidence,
             risk_level=risk_level,
             clinical_red_flags=clinical_red_flags,
             class_probabilities=breakdown,
@@ -1257,7 +1059,7 @@ async def predict(
         else:
             try:
                 overlay = generate_multimodal_gradcam(
-                    diag_model, cam, meta_features, gradcam_target_idx, img_cv
+                    diag_model, cam, meta_features, pred_idx, img_cv
                 )
                 gradcam_overlay = overlay
             except Exception as grad_exc:
@@ -1298,15 +1100,10 @@ async def predict(
                 "code": top_code,
                 "diagnosis": top_diagnosis,
                 "risk_level": risk_level,
-                "confidence": round(display_confidence, 2),
+                "confidence": round(confidence, 2),
                 "is_uncertain": is_uncertain,
                 "is_inconclusive": is_inconclusive,
                 "symptom_escalated": symptom_escalated,
-                "malignancy_override": malignancy_override["triggered"],
-                "malignancy_probability": malignancy_override["combined_malignancy_pct"],
-                "suspected_malignant_class": (
-                    malignancy_override["suspected_code"] if malignancy_override["triggered"] else None
-                ),
             },
             "clinical_red_flags": clinical_red_flags,
             "class_probabilities": breakdown,

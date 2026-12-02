@@ -458,22 +458,24 @@ def preprocess_smartphone_lesion(image_np: np.ndarray) -> np.ndarray:
 
 
 CLASS_PRIOR_WEIGHTS = {
-    'nv': 0.35,
-    'mel': 1.45,
-    'bcc': 1.45,
+    'nv': 0.60,
+    'mel': 1.25,
+    'bcc': 1.50,
     'akiec': 1.45,
     'bkl': 1.0,
     'df': 1.0,
     'vasc': 1.0,
 }
 MALIGNANT_CODES = ('mel', 'bcc', 'akiec')
+MALIGNANCY_OVERRIDE_THRESHOLD = 0.45
 
 
 def calibrate_class_prior_probabilities(probs: np.ndarray) -> np.ndarray:
     """
-    Apply post-hoc class-prior rebalancing to counteract HAM10000 67% `nv` imbalance:
-      - Down-weight `nv` by 0.35
-      - Up-weight malignant/pre-cancerous classes (`mel`, `bcc`, `akiec`) by 1.45
+    Apply balanced post-hoc class-prior rebalancing to counteract HAM10000 67% `nv` imbalance:
+      - Down-weight `nv` by 0.60 (prevents false alarms on benign moles)
+      - Up-weight `mel` (1.25), `bcc` (1.50), and `akiec` (1.45)
+      - Keep `bkl`, `df`, `vasc` at 1.00
       - Re-normalize so all 7 probabilities sum to 1.0 (100%)
     """
     raw = np.clip(probs.astype(np.float64), 0.0, 1.0)
@@ -653,7 +655,9 @@ def evaluate_clinical_triage(
     dur = (duration or "").strip()
     prolonged_duration = "more than 6" in dur.lower()
 
-    malignant_alert = (predicted_class in MALIGNANT_CODES) or (combined_malignancy >= 0.35)
+    malignant_alert = (predicted_class in MALIGNANT_CODES) or (
+        combined_malignancy >= MALIGNANCY_OVERRIDE_THRESHOLD
+    )
     if malignant_alert:
         red_flags.append(
             f"High Risk / Malignant Alert: Post-hoc calibrated probability indicates elevated malignant/pre-cancerous risk "
@@ -678,18 +682,15 @@ def evaluate_clinical_triage(
             "Persistent itching or pain reported — clinical symptom correlation advised during specialist review."
         )
 
-    is_benign_nv = (predicted_class == "nv") and (combined_malignancy < 0.35)
-    is_low_or_moderate = ("Low" in visual_risk) or ("Moderate" in visual_risk)
-    should_escalate = malignant_alert or (
-        not is_benign_nv and is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration))
+    is_benign_top = (predicted_class not in MALIGNANT_CODES) and (
+        combined_malignancy < MALIGNANCY_OVERRIDE_THRESHOLD
     )
+    should_escalate = malignant_alert
 
     if malignant_alert:
         final_risk = "High Risk / Malignant Alert"
-    elif is_benign_nv:
+    elif is_benign_top:
         final_risk = "Low Risk / Benign"
-    elif should_escalate:
-        final_risk = "High Priority — Urgent Specialist Evaluation"
     elif is_uncertain:
         final_risk = "Inconclusive — Specialist Review Recommended"
     else:
@@ -1052,7 +1053,9 @@ async def predict(
         combined_malignancy = sum(
             float(mean_preds[i]) for i, c in enumerate(CLASSES) if c in MALIGNANT_CODES
         )
-        malignant_alert = (pred_code in MALIGNANT_CODES) or (combined_malignancy >= 0.35)
+        malignant_alert = (pred_code in MALIGNANT_CODES) or (
+            combined_malignancy >= MALIGNANCY_OVERRIDE_THRESHOLD
+        )
 
         if malignant_alert and pred_code not in MALIGNANT_CODES:
             pred_code = max(
@@ -1073,7 +1076,7 @@ async def predict(
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
         is_uncertain = confidence < 45.0
-        is_inconclusive = (confidence < 45.0) and not malignant_alert and (pred_code != "nv")
+        is_inconclusive = False
         visual_risk = CLASS_INFO[pred_code]['risk']
         risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
             visual_risk=visual_risk,

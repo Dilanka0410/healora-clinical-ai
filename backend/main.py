@@ -678,11 +678,16 @@ def evaluate_clinical_triage(
             "Persistent itching or pain reported — clinical symptom correlation advised during specialist review."
         )
 
+    is_benign_nv = (predicted_class == "nv") and (combined_malignancy < 0.35)
     is_low_or_moderate = ("Low" in visual_risk) or ("Moderate" in visual_risk)
-    should_escalate = malignant_alert or (is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration)))
+    should_escalate = malignant_alert or (
+        not is_benign_nv and is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration))
+    )
 
     if malignant_alert:
         final_risk = "High Risk / Malignant Alert"
+    elif is_benign_nv:
+        final_risk = "Low Risk / Benign"
     elif should_escalate:
         final_risk = "High Priority — Urgent Specialist Evaluation"
     elif is_uncertain:
@@ -1049,6 +1054,14 @@ async def predict(
         )
         malignant_alert = (pred_code in MALIGNANT_CODES) or (combined_malignancy >= 0.35)
 
+        if malignant_alert and pred_code not in MALIGNANT_CODES:
+            pred_code = max(
+                MALIGNANT_CODES,
+                key=lambda c: float(mean_preds[CLASSES.index(c)]),
+            )
+            pred_idx = CLASSES.index(pred_code)
+            confidence = float(mean_preds[pred_idx]) * 100
+
         breakdown = []
         for i, c in enumerate(CLASSES):
             breakdown.append({
@@ -1060,7 +1073,7 @@ async def predict(
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
         is_uncertain = confidence < 45.0
-        is_inconclusive = (confidence < 45.0) and not malignant_alert
+        is_inconclusive = (confidence < 45.0) and not malignant_alert and (pred_code != "nv")
         visual_risk = CLASS_INFO[pred_code]['risk']
         risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
             visual_risk=visual_risk,

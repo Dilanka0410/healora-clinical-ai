@@ -457,6 +457,34 @@ def preprocess_smartphone_lesion(image_np: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(lab_norm, cv2.COLOR_LAB2RGB)
 
 
+CLASS_PRIOR_WEIGHTS = {
+    'nv': 0.35,
+    'mel': 1.45,
+    'bcc': 1.45,
+    'akiec': 1.45,
+    'bkl': 1.0,
+    'df': 1.0,
+    'vasc': 1.0,
+}
+MALIGNANT_CODES = ('mel', 'bcc', 'akiec')
+
+
+def calibrate_class_prior_probabilities(probs: np.ndarray) -> np.ndarray:
+    """
+    Apply post-hoc class-prior rebalancing to counteract HAM10000 67% `nv` imbalance:
+      - Down-weight `nv` by 0.35
+      - Up-weight malignant/pre-cancerous classes (`mel`, `bcc`, `akiec`) by 1.45
+      - Re-normalize so all 7 probabilities sum to 1.0 (100%)
+    """
+    raw = np.clip(probs.astype(np.float64), 0.0, 1.0)
+    weights = np.array([CLASS_PRIOR_WEIGHTS.get(c, 1.0) for c in CLASSES], dtype=np.float64)
+    reweighted = raw * weights
+    total = float(np.sum(reweighted))
+    if total <= 0.0:
+        return (raw / max(float(np.sum(raw)), 1e-12)).astype(np.float32)
+    return (reweighted / total).astype(np.float32)
+
+
 def calibrate_softmax_temperature(probs: np.ndarray, temperature: float = 0.65) -> np.ndarray:
     """Apply temperature scaling (T=0.65) to softmax probabilities via log-odds recovery."""
     safe_probs = np.clip(probs.astype(np.float64), 1e-7, 1.0)
@@ -616,11 +644,22 @@ def evaluate_clinical_triage(
     is_bleeding: bool,
     is_itchy: bool,
     duration: str,
+    *,
+    predicted_class: str = "",
+    combined_malignancy: float = 0.0,
 ) -> tuple[str, list[str], bool]:
-    """Escalate triage tier and build clinical_red_flags based on ABCDE symptom intake."""
+    """Escalate triage tier and build clinical_red_flags based on ABCDE symptom intake and malignant probability."""
     red_flags: list[str] = []
     dur = (duration or "").strip()
     prolonged_duration = "more than 6" in dur.lower()
+
+    malignant_alert = (predicted_class in MALIGNANT_CODES) or (combined_malignancy >= 0.35)
+    if malignant_alert:
+        red_flags.append(
+            f"High Risk / Malignant Alert: Post-hoc calibrated probability indicates elevated malignant/pre-cancerous risk "
+            f"(mel + bcc + akiec = {round(combined_malignancy * 100.0, 2)}%; primary class: {predicted_class}). "
+            f"Prompt dermatologist dermoscopy and biopsy evaluation recommended."
+        )
 
     if is_bleeding:
         red_flags.append(
@@ -640,9 +679,11 @@ def evaluate_clinical_triage(
         )
 
     is_low_or_moderate = ("Low" in visual_risk) or ("Moderate" in visual_risk)
-    should_escalate = is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration))
+    should_escalate = malignant_alert or (is_low_or_moderate and (is_bleeding or (is_evolving and prolonged_duration)))
 
-    if should_escalate:
+    if malignant_alert:
+        final_risk = "High Risk / Malignant Alert"
+    elif should_escalate:
         final_risk = "High Priority — Urgent Specialist Evaluation"
     elif is_uncertain:
         final_risk = "Inconclusive — Specialist Review Recommended"
@@ -995,7 +1036,7 @@ async def predict(
         preds, cam, meta_features = _run_diagnostic_with_feature_hooks(
             diag_model, input_tensor, meta_vec
         )
-        mean_preds = calibrate_softmax_temperature(preds[0], temperature=0.65)
+        mean_preds = calibrate_class_prior_probabilities(preds[0])
         preds = None
         input_tensor = None
         meta_vec = None
@@ -1003,6 +1044,10 @@ async def predict(
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
+        combined_malignancy = sum(
+            float(mean_preds[i]) for i, c in enumerate(CLASSES) if c in MALIGNANT_CODES
+        )
+        malignant_alert = (pred_code in MALIGNANT_CODES) or (combined_malignancy >= 0.35)
 
         breakdown = []
         for i, c in enumerate(CLASSES):
@@ -1015,7 +1060,7 @@ async def predict(
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
         is_uncertain = confidence < 45.0
-        is_inconclusive = confidence < 45.0
+        is_inconclusive = (confidence < 45.0) and not malignant_alert
         visual_risk = CLASS_INFO[pred_code]['risk']
         risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
             visual_risk=visual_risk,
@@ -1024,6 +1069,8 @@ async def predict(
             is_bleeding=is_bleeding,
             is_itchy=is_itchy,
             duration=duration,
+            predicted_class=pred_code,
+            combined_malignancy=combined_malignancy,
         )
 
         top_code = "unc" if is_inconclusive else pred_code

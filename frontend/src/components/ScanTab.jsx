@@ -44,6 +44,7 @@ import {
   buildWhatsAppReferralUrl,
 } from '../data/clinicalData';
 import { generateClinicalReferralPdf } from '../utils/pdfGenerator';
+import { saveScanToSupabase } from '../lib/supabaseClient';
 import ClinicFinder from '../ClinicFinder';
 import AnatomicalSkinMap from '../AnatomicalSkinMap';
 
@@ -494,6 +495,7 @@ export default function ScanTab({
       isBleeding,
       isItchy,
       forceScan,
+      userId: currentUser?.id || null,
       userEmail: currentUser ? currentUser.email : 'guest',
       imageDataUrl: compressedDataUrl,
     });
@@ -519,15 +521,34 @@ export default function ScanTab({
     // Build persistent thumbnail for localStorage scan history
     const persistentThumb = await createThumbnailDataUrl(preview, 180);
 
+    // Insert scan record directly into Supabase `scans` table after POST /predict succeeds
+    let supabaseRecord = null;
+    if (!isFallback) {
+      const supaRes = await saveScanToSupabase({
+        user: currentUser,
+        predictionData: data,
+        clinicalNotes: clinicianNotes,
+        age,
+        sex,
+        loc,
+        duration,
+      });
+      if (supaRes?.saved && supaRes.record) {
+        supabaseRecord = supaRes.record;
+      }
+    }
+
+    const resolvedScanId = supabaseRecord?.id || data?.scan_id || null;
     const newEntry = {
-      id: data?.scan_id || patientId,
-      scanId: data?.scan_id || null,
-      userId: currentUser?.id || null,
+      id: resolvedScanId || patientId,
+      scanId: resolvedScanId,
+      userId: supabaseRecord?.user_id || currentUser?.id || null,
       refId: uniqueRefId,
       scan_code: data?.scan_code || uniqueRefId,
       date: now.toLocaleDateString('en-CA'),
       formattedTimestamp: scanTimestamp,
       timestamp: Date.now(),
+      createdAt: supabaseRecord?.created_at || now.toISOString(),
       age,
       sex,
       loc,
@@ -541,10 +562,11 @@ export default function ScanTab({
       symptomEscalated: Boolean(data.prediction.symptom_escalated),
       clinicalRedFlags: data.clinical_red_flags || [],
       classProbabilities: data.class_probabilities || [],
+      clinicalNotes: supabaseRecord?.clinical_notes || clinicianNotes || '',
       originalImageUrl: data?.original_image_url || null,
-      gradcamImageUrl: data?.gradcam_image_url || null,
+      gradcamImageUrl: supabaseRecord?.gradcam_image || data?.gradcam_image_url || null,
       imagePreview: data?.original_image_url || persistentThumb || (preview?.startsWith('http') ? preview : null),
-      heatmapOverlay: data?.gradcam_image_url || data?.heatmap_overlay || null,
+      heatmapOverlay: supabaseRecord?.gradcam_image || data?.gradcam_image_url || data?.heatmap_overlay || null,
     };
 
     onSaveHistoryEntry?.(newEntry);

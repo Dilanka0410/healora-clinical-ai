@@ -3,7 +3,7 @@ uvicorn
 numpy
 pillow
 opencv-python-headless
-tensorflow-cpu
+onnxruntime
 pydantic
 python-multipart
 openai

@@ -12,3 +12,6 @@ node_modules/
 dist/
 .vite/
 backend/models/*
+!backend/models/*.onnx
+!backend/models/gradcam_head_weights.npz
+!backend/models/imagenet_classes.json

@@ -36,6 +36,15 @@ import HistoryTab from './components/HistoryTab';
 import ClinicsTab from './components/ClinicsTab';
 import ProfileTab from './components/ProfileTab';
 import ClinicalChatbot from './ClinicalChatbot';
+import {
+  supabase,
+  isSupabaseConfigured,
+  isValidUuid,
+  resolveActiveSupabaseUserId,
+  saveScanToSupabase,
+  fetchUserScansFromSupabase,
+  normalizeSupabaseScanRow,
+} from './lib/supabaseClient';
 
 const SESSION_KEY = 'healora_session';
 const ONBOARDING_KEY = 'healora_onboarding_done';
@@ -355,23 +364,37 @@ export default function App() {
   };
 
   const fetchSupabaseScans = async (userIdOverride = null) => {
-    const targetUserId = userIdOverride || currentUserRef.current?.id;
-    if (!targetUserId) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+    const fallbackUser = userIdOverride
+      ? { id: userIdOverride }
+      : currentUserRef.current;
+    const targetUserId = await resolveActiveSupabaseUserId(fallbackUser);
+    if (!targetUserId) return;
 
     setIsRefreshingHistory(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetUserId)}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      const remoteScans = Array.isArray(data?.scans) ? data.scans : [];
       const userEmail = currentUserRef.current?.email || 'guest';
+      let normalizedRemote = null;
 
-      const normalizedRemote = remoteScans.map((s) => ({
-        ...s,
-        scanId: s.id,
-        userEmail,
-      }));
+      if (isSupabaseConfigured && supabase) {
+        const { rows } = await fetchUserScansFromSupabase({ id: targetUserId });
+        if (Array.isArray(rows)) {
+          normalizedRemote = rows.map((row) => normalizeSupabaseScanRow(row, userEmail));
+        }
+      }
+
+      if (normalizedRemote === null) {
+        const res = await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetUserId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const remoteScans = Array.isArray(data?.scans) ? data.scans : [];
+        normalizedRemote = remoteScans.map((s) => ({
+          ...s,
+          scanId: s.id,
+          userEmail,
+        }));
+      }
 
       setHistoryList((prev) => {
         const remoteKeys = new Set(
@@ -409,6 +432,13 @@ export default function App() {
     });
 
     if (targetScanId && (typeof navigator === 'undefined' || navigator.onLine)) {
+      if (isSupabaseConfigured && supabase && isValidUuid(targetScanId)) {
+        try {
+          await supabase.from('scans').delete().eq('id', targetScanId);
+        } catch {
+          // Ignore network error on direct Supabase delete
+        }
+      }
       try {
         await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetScanId)}`, {
           method: 'DELETE',
@@ -420,9 +450,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (currentUser?.id && isOnline) {
+    if (!isOnline) return undefined;
+    if (currentUser?.id || isSupabaseConfigured) {
       const timer = setTimeout(() => {
-        fetchSupabaseScans(currentUser.id);
+        fetchSupabaseScans(currentUser?.id || null);
       }, 0);
       return () => clearTimeout(timer);
     }
@@ -532,16 +563,27 @@ export default function App() {
             1000 + Math.random() * 9000
           )}`;
           const persistentThumb = await createThumbnailDataUrl(item.imageDataUrl, 180);
+          const supaRes = await saveScanToSupabase({
+            user: item.userId ? { id: item.userId } : currentUserRef.current,
+            predictionData: data,
+            age: item.age ?? 45,
+            sex: item.sex || 'unknown',
+            loc: item.loc || 'unknown',
+            duration: item.duration || 'Less than 1 month',
+          });
+          const supabaseRecord = supaRes?.saved ? supaRes.record : null;
+          const resolvedScanId = supabaseRecord?.id || data?.scan_id || null;
 
           const newEntry = {
-            id: data?.scan_id || item.patientId || `PAT-OFF-${item.queueId.slice(-4)}`,
-            scanId: data?.scan_id || null,
-            userId: currentUserRef.current?.id || null,
+            id: resolvedScanId || item.patientId || `PAT-OFF-${item.queueId.slice(-4)}`,
+            scanId: resolvedScanId,
+            userId: supabaseRecord?.user_id || currentUserRef.current?.id || null,
             refId: data?.scan_code || uniqueRefId,
             scan_code: data?.scan_code || uniqueRefId,
             date: item.date || now.toLocaleDateString('en-CA'),
             formattedTimestamp: item.formattedTimestamp || scanTimestamp,
             timestamp: Date.now(),
+            createdAt: supabaseRecord?.created_at || now.toISOString(),
             age: item.age ?? 45,
             sex: item.sex || 'unknown',
             loc: item.loc || 'unknown',
@@ -559,10 +601,11 @@ export default function App() {
             symptomEscalated: Boolean(data.prediction.symptom_escalated),
             clinicalRedFlags: data.clinical_red_flags || [],
             classProbabilities: data.class_probabilities || [],
+            clinicalNotes: supabaseRecord?.clinical_notes || '',
             originalImageUrl: data?.original_image_url || null,
-            gradcamImageUrl: data?.gradcam_image_url || null,
+            gradcamImageUrl: supabaseRecord?.gradcam_image || data?.gradcam_image_url || null,
             imagePreview: data?.original_image_url || persistentThumb || item.imageDataUrl,
-            heatmapOverlay: data?.gradcam_image_url || data?.heatmap_overlay || null,
+            heatmapOverlay: supabaseRecord?.gradcam_image || data?.gradcam_image_url || data?.heatmap_overlay || null,
             syncedFromOffline: true,
           };
 

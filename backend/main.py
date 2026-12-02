@@ -11,6 +11,7 @@ os.environ["TF_NUM_INTEROP_THREADS"] = "1"
 
 import gc
 import io
+import json
 import re
 import sys
 import uuid
@@ -18,16 +19,9 @@ import time
 import secrets
 import smtplib
 import asyncio
-from contextlib import nullcontext
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional, List
-
-try:
-    import torch
-    torch.set_num_threads(1)
-except ImportError:
-    torch = None
 
 import cv2
 cv2.setNumThreads(1)
@@ -74,23 +68,12 @@ except ImportError:
     gTTS = None
 
 try:
-    import keras
-    import tensorflow as tf
-    from tensorflow.keras.applications.mobilenet_v2 import MobileNetV2, preprocess_input, decode_predictions
-    try:
-        tf.config.threading.set_intra_op_parallelism_threads(1)
-        tf.config.threading.set_inter_op_parallelism_threads(1)
-    except Exception:
-        pass
-    TF_AVAILABLE = True
+    import onnxruntime as ort
+    ORT_AVAILABLE = True
 except ImportError as e:
-    keras = None
-    tf = None
-    MobileNetV2 = None
-    preprocess_input = None
-    decode_predictions = None
-    TF_AVAILABLE = False
-    print(f"⚠️ TensorFlow/Keras not installed (diagnostic /predict disabled): {e}")
+    ort = None
+    ORT_AVAILABLE = False
+    print(f"⚠️ onnxruntime not installed (diagnostic /predict disabled): {e}")
 
 try:
     from google import genai
@@ -113,7 +96,11 @@ app.add_middleware(
 )
 
 # ----------------- Configurations & Constants -----------------
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "models", "densenet_multimodal_model.keras")
+MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
+MODEL_PATH = os.path.join(MODELS_DIR, "diagnostic_model.onnx")
+HEAD_WEIGHTS_PATH = os.path.join(MODELS_DIR, "gradcam_head_weights.npz")
+GATEKEEPER_MODEL_PATH = os.path.join(MODELS_DIR, "gatekeeper_model.onnx")
+IMAGENET_CLASSES_PATH = os.path.join(MODELS_DIR, "imagenet_classes.json")
 CLASSES = ['nv', 'mel', 'bkl', 'bcc', 'akiec', 'vasc', 'df']
 
 CLASS_INFO = {
@@ -133,69 +120,87 @@ LOCALIZATIONS = [
 ]
 LOC_TO_IDX = {loc: i for i, loc in enumerate(LOCALIZATIONS)}
 
-# ----------------- Model Initialization -----------------
-# 1. Primary Diagnostic DenseNet Model (Bypassing quantization_config)
+# ----------------- Model Initialization (Lazy / Sequential ONNX Runtime for 512MB RAM) -----------------
+# Never hold both DenseNet-121 and MobileNetV2 ONNX sessions in global RAM simultaneously.
 model = None
-if TF_AVAILABLE:
+gatekeeper_model = None
+_gradcam_head_weights = None
+_imagenet_classes = None
+
+
+def _create_ort_session(onnx_path: str):
+    if not ORT_AVAILABLE or ort is None:
+        return None
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 1
+    opts.inter_op_num_threads = 1
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
+    return ort.InferenceSession(onnx_path, sess_options=opts, providers=["CPUExecutionProvider"])
+
+
+def _load_imagenet_classes():
+    global _imagenet_classes
+    if _imagenet_classes is not None:
+        return _imagenet_classes
+    if os.path.exists(IMAGENET_CLASSES_PATH):
+        with open(IMAGENET_CLASSES_PATH, "r", encoding="utf-8") as f:
+            _imagenet_classes = json.load(f)
+        return _imagenet_classes
+    return None
+
+
+def _load_gradcam_head_weights():
+    global _gradcam_head_weights
+    if _gradcam_head_weights is not None:
+        return _gradcam_head_weights
+    if os.path.exists(HEAD_WEIGHTS_PATH):
+        with np.load(HEAD_WEIGHTS_PATH) as data:
+            _gradcam_head_weights = {k: data[k] for k in data.files}
+        return _gradcam_head_weights
+    return None
+
+
+def _load_diagnostic_model():
+    global model
+    if model is not None:
+        return model
+    if not ORT_AVAILABLE:
+        return None
     try:
         if not os.path.exists(MODEL_PATH):
-            print(f"⏳ Model not found at {MODEL_PATH}. Downloading via gdown...")
-            import gdown
-            os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
-            gdown.download(id='177BTAI4h_lUH1EKEGLLxk0ILzoUNMQMu', output=MODEL_PATH, quiet=False)
-            print("✅ Model downloaded successfully.")
+            print(f"⚠️ Diagnostic ONNX model not found at {MODEL_PATH}. Run convert_to_onnx.py first.")
+            return None
 
-        print(f"⏳ Loading Multimodal model from: {MODEL_PATH}")
-        import zipfile
-        import json
-        import tempfile
-
-        def remove_quantization_config(d):
-            if isinstance(d, dict):
-                d.pop('quantization_config', None)
-                for v in d.values():
-                    remove_quantization_config(v)
-            elif isinstance(d, list):
-                for item in d:
-                    remove_quantization_config(item)
-
-        temp_fd, temp_path = tempfile.mkstemp(suffix=".keras")
-        os.close(temp_fd)
-
-        try:
-            with zipfile.ZipFile(MODEL_PATH, 'r') as zin:
-                with zipfile.ZipFile(temp_path, 'w') as zout:
-                    for item in zin.infolist():
-                        if item.filename == "config.json":
-                            config_data = json.loads(zin.read(item.filename).decode('utf-8'))
-                            remove_quantization_config(config_data)
-                            zout.writestr(item.filename, json.dumps(config_data).encode('utf-8'))
-                        else:
-                            zout.writestr(item, zin.read(item.filename))
-
-            model = keras.models.load_model(
-                temp_path,
-                compile=False,
-                safe_mode=False
-            )
-            print("✅ Diagnostic model loaded successfully.")
-        finally:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
+        print(f"⏳ Loading Multimodal DenseNet ONNX model lazily from: {MODEL_PATH}")
+        model = _create_ort_session(MODEL_PATH)
+        _load_gradcam_head_weights()
+        print("✅ Diagnostic ONNX model loaded successfully.")
+        return model
     except Exception as e:
         model = None
-        print(f"⚠️ Model load error: {e}")
+        print(f"⚠️ Diagnostic ONNX load error: {e}")
+        return None
 
-# 2. Lightweight Zero-Training ImageNet Gatekeeper
-gatekeeper_model = None
-if TF_AVAILABLE and MobileNetV2 is not None:
+
+def _unload_diagnostic_model() -> None:
+    global model
+    if model is not None:
+        model = None
+        gc.collect()
+
+
+def _load_gatekeeper_model():
+    if not ORT_AVAILABLE or not os.path.exists(GATEKEEPER_MODEL_PATH):
+        return None
     try:
-        print("⏳ Initializing MobileNetV2 Gatekeeper...")
-        gatekeeper_model = MobileNetV2(weights="imagenet")
-        print("✅ Gatekeeper online.")
+        print("⏳ Initializing MobileNetV2 Gatekeeper ONNX on demand...")
+        gk = _create_ort_session(GATEKEEPER_MODEL_PATH)
+        print("✅ Gatekeeper ONNX loaded for OOD check.")
+        return gk
     except Exception as e:
-        gatekeeper_model = None
-        print(f"⚠️ Gatekeeper load error: {e}")
+        print(f"⚠️ Gatekeeper ONNX load error: {e}")
+        return None
 
 # 3. OpenAI Clinical Chatbot Client Setup (Primary) + Optional Gemini Fallback
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
@@ -280,20 +285,51 @@ def validate_skin_stage2_document_edges(img_rgb: np.ndarray) -> None:
         )
 
 
+def _preprocess_mobilenet_v2(img_batch: np.ndarray) -> np.ndarray:
+    """Equivalent to keras.applications.mobilenet_v2.preprocess_input without TensorFlow."""
+    return (img_batch.astype(np.float32) / 127.5) - 1.0
+
+
+def _decode_top1_imagenet(preds: np.ndarray) -> tuple[str, float]:
+    classes = _load_imagenet_classes()
+    top_idx = int(np.argmax(preds[0]))
+    confidence = float(preds[0][top_idx])
+    if classes and 0 <= top_idx < len(classes):
+        return str(classes[top_idx]).lower(), confidence
+    return f"class_{top_idx}", confidence
+
+
 def validate_skin_stage3_semantic_ood(img_rgb: np.ndarray) -> None:
-    """Stage 3: MobileNetV2 strict OOD guardrail (top-1 > 0.65 and in explicit everyday object blocklist)."""
-    if gatekeeper_model is None or preprocess_input is None or decode_predictions is None:
+    """Stage 3: MobileNetV2 ONNX strict OOD guardrail (loaded on demand and freed before DenseNet)."""
+    if not ORT_AVAILABLE or not os.path.exists(GATEKEEPER_MODEL_PATH):
         return
 
-    img_resized = cv2.resize(img_rgb, (224, 224))
-    x = preprocess_input(np.expand_dims(img_resized.astype(np.float32), axis=0))
-    ctx = torch.no_grad() if torch is not None else nullcontext()
-    with ctx:
-        preds = gatekeeper_model(x, training=False).numpy()
-    _, raw_label, prob = decode_predictions(preds, top=1)[0][0]
+    # Ensure DenseNet is not sitting in RAM while MobileNetV2 loads on Render 512MB container
+    _unload_diagnostic_model()
 
-    label = raw_label.lower()
-    confidence = float(prob)
+    local_gatekeeper = None
+    img_resized = None
+    x = None
+    preds = None
+    label = ""
+    confidence = 0.0
+    try:
+        local_gatekeeper = _load_gatekeeper_model()
+        if local_gatekeeper is None:
+            return
+
+        img_resized = cv2.resize(img_rgb, (224, 224))
+        x = _preprocess_mobilenet_v2(np.expand_dims(img_resized, axis=0))
+        inp_name = local_gatekeeper.get_inputs()[0].name
+        preds = local_gatekeeper.run(None, {inp_name: x})[0]
+        label, confidence = _decode_top1_imagenet(preds)
+    except Exception as exc:
+        print(f"⚠️ Gatekeeper OOD check skipped: {exc}")
+        return
+    finally:
+        del local_gatekeeper, img_resized, x, preds
+        gc.collect()
+
     if confidence > 0.65 and label in STRICT_OOD_BLOCKLIST:
         raise HTTPException(
             status_code=400,
@@ -361,23 +397,27 @@ def is_valid_skin_image(image_bytes: bytes, min_skin_ratio=0.15) -> bool:
 
 
 def is_everyday_object_or_scene(img_np: np.ndarray) -> tuple[bool, str]:
-    if gatekeeper_model is None:
+    if not ORT_AVAILABLE or not os.path.exists(GATEKEEPER_MODEL_PATH):
         return False, ""
 
-    img_rgb = cv2.cvtColor(img_np, cv2.COLOR_BGR2RGB)
-    img_resized = cv2.resize(img_rgb, (224, 224))
-    x = preprocess_input(np.expand_dims(img_resized.astype(np.float32), axis=0))
+    gk_sess = _load_gatekeeper_model()
+    if gk_sess is None:
+        return False, ""
 
-    preds = gatekeeper_model.predict(x, verbose=0)
-    top_pred = decode_predictions(preds, top=1)[0][0]
-    
-    label = top_pred[1].lower().replace('_', ' ')
-    confidence = float(top_pred[2])
-
-    if confidence >= 0.20:
-        return True, f"{label} ({round(confidence * 100, 1)}%)"
-
-    return False, ""
+    try:
+        img_rgb = cv2.cvtColor(img_np, cv2.COLOR_BGR2RGB)
+        img_resized = cv2.resize(img_rgb, (224, 224))
+        x = _preprocess_mobilenet_v2(np.expand_dims(img_resized, axis=0))
+        inp_name = gk_sess.get_inputs()[0].name
+        preds = gk_sess.run(None, {inp_name: x})[0]
+        raw_label, confidence = _decode_top1_imagenet(preds)
+        label = raw_label.replace('_', ' ')
+        if confidence >= 0.20:
+            return True, f"{label} ({round(confidence * 100, 1)}%)"
+        return False, ""
+    finally:
+        del gk_sess
+        gc.collect()
 
 
 def preprocess_smartphone_lesion(image_np: np.ndarray) -> np.ndarray:
@@ -446,57 +486,29 @@ def vectorize_metadata(age: float, sex: str, localization: str) -> np.ndarray:
     return meta
 
 
-_cached_grad_model = None
+def _run_diagnostic_with_feature_hooks(diag_model, input_tensor, meta_vec):
+    """Run single forward inference via ONNX Runtime, returning (preds, conv_features, meta_features)."""
+    input_names = [inp.name for inp in diag_model.get_inputs()]
+    feed = {}
+    for name in input_names:
+        if "image" in name.lower():
+            feed[name] = input_tensor.astype(np.float32, copy=False)
+        else:
+            feed[name] = meta_vec.astype(np.float32, copy=False)
+
+    outputs = diag_model.run(None, feed)
+    preds = outputs[0]
+    conv_features = outputs[1] if len(outputs) > 1 else None
+    meta_features = outputs[2] if len(outputs) > 2 else None
+    return preds, conv_features, meta_features
 
 
-def _get_grad_model(diag_model):
-    global _cached_grad_model
-    if _cached_grad_model is not None:
-        return _cached_grad_model
-
-    target_layer = None
-    densenet_submodel = None
-
-    for layer in diag_model.layers:
-        if 'densenet' in layer.name.lower() or isinstance(layer, (tf.keras.Model, keras.Model)):
-            densenet_submodel = layer
-            break
-
-    if densenet_submodel:
-        for l in reversed(densenet_submodel.layers):
-            if 'conv' in l.name.lower() or 'relu' in l.name.lower():
-                target_layer = l
-                break
-    else:
-        for l in reversed(diag_model.layers):
-            if 'conv' in l.name.lower():
-                target_layer = l
-                break
-
-    if target_layer is None:
-        for layer in reversed(diag_model.layers):
-            if len(layer.output_shape) == 4:
-                target_layer = layer
-                break
-
-    if target_layer is None:
+def generate_multimodal_gradcam(diag_model, conv_features, meta_features, pred_index, raw_clean_img):
+    """Lightweight TensorFlow-free NumPy Grad-CAM computed strictly across the classifier head."""
+    head_weights = _load_gradcam_head_weights()
+    if head_weights is None or conv_features is None or meta_features is None or raw_clean_img is None:
         return None
 
-    _cached_grad_model = keras.Model(
-        inputs=diag_model.inputs,
-        outputs=[target_layer.output, diag_model.output]
-    )
-    return _cached_grad_model
-
-
-def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_clean_img):
-    img_in = None
-    meta_in = None
-    conv_outputs = None
-    predictions = None
-    loss = None
-    grads = None
-    pooled_grads = None
     heatmap = None
     heatmap_resized = None
     heatmap_color = None
@@ -504,29 +516,50 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
     overlay = None
     buffer = None
     try:
-        grad_model = _get_grad_model(model)
-        if grad_model is None:
-            return None
+        conv_np = conv_features.astype(np.float32, copy=False)
+        meta_np = meta_features.astype(np.float32, copy=False)
 
-        with tf.GradientTape() as tape:
-            img_in = tf.cast(img_tensor, tf.float32)
-            meta_in = tf.cast(meta_tensor, tf.float32)
-            conv_outputs, predictions = grad_model({'image_input': img_in, 'metadata_input': meta_in})
-            loss = predictions[:, pred_index]
+        gap = np.mean(conv_np, axis=(1, 2))
+        inv_std = 1.0 / np.sqrt(head_weights["bn_var"] + float(head_weights["bn_eps"]))
+        bn_out = (gap - head_weights["bn_mean"]) * inv_std * head_weights["bn_gamma"] + head_weights["bn_beta"]
 
-        grads = tape.gradient(loss, conv_outputs)
-        if grads is None:
-            return None
+        z_dense = bn_out @ head_weights["dense_W"] + head_weights["dense_b"]
+        h_dense = np.maximum(z_dense, 0.0)
 
-        pooled_grads = tf.reduce_mean(grads, axis=(0, 1, 2))
-        conv_outputs = conv_outputs[0]
-        heatmap = conv_outputs @ pooled_grads[..., tf.newaxis]
-        heatmap = tf.squeeze(heatmap)
+        merged = np.concatenate([h_dense, meta_np], axis=-1)
+        z_dense3 = merged @ head_weights["dense3_W"] + head_weights["dense3_b"]
+        h_dense3 = np.maximum(z_dense3, 0.0)
 
-        heatmap = tf.maximum(heatmap, 0) / (tf.math.reduce_max(heatmap) + 1e-10)
-        heatmap = heatmap.numpy()
+        logits = h_dense3 @ head_weights["pred_W"] + head_weights["pred_b"]
+        shifted = logits - np.max(logits, axis=-1, keepdims=True)
+        exp_logits = np.exp(shifted)
+        probs = exp_logits / np.sum(exp_logits, axis=-1, keepdims=True)
 
-        heatmap_resized = cv2.resize(heatmap, (224, 224))
+        p_k = float(probs[0, pred_index])
+        d_logits = -p_k * probs
+        d_logits[0, pred_index] += p_k
+
+        d_h_dense3 = d_logits @ head_weights["pred_W"].T
+        d_z_dense3 = d_h_dense3 * (z_dense3 > 0.0)
+
+        d_merged = d_z_dense3 @ head_weights["dense3_W"].T
+        img_branch_dim = head_weights["dense_W"].shape[1]
+        d_h_dense = d_merged[:, :img_branch_dim]
+        d_z_dense = d_h_dense * (z_dense > 0.0)
+
+        d_bn_out = d_z_dense @ head_weights["dense_W"].T
+        d_gap = d_bn_out * head_weights["bn_gamma"] * inv_std
+
+        spatial_elements = float(conv_np.shape[1] * conv_np.shape[2])
+        pooled_grads = d_gap[0] / spatial_elements
+
+        heatmap = np.tensordot(conv_np[0], pooled_grads, axes=([2], [0]))
+        heatmap = np.maximum(heatmap, 0.0)
+        max_val = float(np.max(heatmap))
+        if max_val > 0.0:
+            heatmap = heatmap / (max_val + 1e-10)
+
+        heatmap_resized = cv2.resize(heatmap.astype(np.float32), (224, 224))
         heatmap_color = np.uint8(255 * heatmap_resized)
         heatmap_color = cv2.applyColorMap(heatmap_color, cv2.COLORMAP_JET)
         heatmap_color = cv2.cvtColor(heatmap_color, cv2.COLOR_BGR2RGB)
@@ -545,7 +578,7 @@ def generate_multimodal_gradcam(model, img_tensor, meta_tensor, pred_index, raw_
         print(f"⚠️ Grad-CAM failed: {e}")
         return None
     finally:
-        del img_in, meta_in, conv_outputs, predictions, loss, grads, pooled_grads, heatmap, heatmap_resized, heatmap_color, orig_resized, overlay, buffer
+        del heatmap, heatmap_resized, heatmap_color, orig_resized, overlay, buffer
 
 
 # ----------------- API Endpoints -----------------
@@ -555,7 +588,10 @@ def root_health_check():
         "status": "online",
         "supabase_connected": bool(supabase_connected),
         "diagnostic_model_loaded": model is not None,
-        "gatekeeper_loaded": gatekeeper_model is not None,
+        "diagnostic_model_available": bool(ORT_AVAILABLE and os.path.exists(MODEL_PATH)),
+        "gatekeeper_loaded": False,
+        "onnx_runtime_active": bool(ORT_AVAILABLE),
+        "lazy_model_loading": True,
         "openai_active": openai_client is not None,
         "gemini_fallback_active": gemini_client is not None,
     }
@@ -911,6 +947,7 @@ async def predict(
     preds = None
     mean_preds = None
     cam = None
+    meta_features = None
     overlay = None
     gradcam_overlay = None
     try:
@@ -929,15 +966,12 @@ async def predict(
         img_np = np.array(pil_img)
         pil_img = None
 
-        # Run 3-stage skin validation & quality guardrails unless user explicitly forces clinical scan
+        # Run fast OpenCV checks first, then sequential Gatekeeper (freed immediately before DenseNet loads)
         if not force_scan:
             validate_skin_stage2_document_edges(img_np)
             validate_skin_stage1_chromaticity(img_np)
-            validate_skin_stage3_semantic_ood(img_np)
             validate_clinical_image_quality(img_np)
-
-        if model is None:
-            raise HTTPException(status_code=500, detail="Model not loaded on server.")
+            validate_skin_stage3_semantic_ood(img_np)
 
         orig_thumb_data_url = _build_compact_thumbnail_data_url(img_np)
         preprocessed_img = preprocess_smartphone_lesion(img_np)
@@ -950,15 +984,21 @@ async def predict(
         resized = None
         meta_vec = vectorize_metadata(age, sex, localization)
 
-        # Single-image tensor with direct forward pass (avoids tf.data.Dataset overhead per request)
+        # Single-image tensor; load DenseNet-121 lazily AFTER Gatekeeper has already been freed
         input_tensor = np.expand_dims(base_tensor, axis=0)
         base_tensor = None
 
-        no_grad_ctx = torch.no_grad() if torch is not None else nullcontext()
-        with no_grad_ctx:
-            preds = model({'image_input': input_tensor, 'metadata_input': meta_vec}, training=False).numpy()
+        diag_model = model if model is not None else _load_diagnostic_model()
+        if diag_model is None:
+            raise HTTPException(status_code=500, detail="Model not loaded on server.")
+
+        preds, cam, meta_features = _run_diagnostic_with_feature_hooks(
+            diag_model, input_tensor, meta_vec
+        )
         mean_preds = calibrate_softmax_temperature(preds[0], temperature=0.65)
         preds = None
+        input_tensor = None
+        meta_vec = None
 
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
@@ -1012,14 +1052,14 @@ async def predict(
             class_probabilities=breakdown,
         )
 
-        # Skip heavy Grad-CAM when RSS exceeds 420MB on 512MB Render container
+        # Lightweight Grad-CAM across tail head without cloning DenseNet (skipped if RSS > 420MB)
         rss_mb = _get_process_rss_mb()
         if rss_mb is not None and rss_mb > 420.0:
             print(f"⚠️ Skipping Grad-CAM to stay within 512MB RAM (RSS={rss_mb:.1f} MB > 420 MB)")
         else:
             try:
                 overlay = generate_multimodal_gradcam(
-                    model, input_tensor, meta_vec, pred_idx, img_cv
+                    diag_model, cam, meta_features, pred_idx, img_cv
                 )
                 gradcam_overlay = overlay
             except Exception as grad_exc:
@@ -1044,6 +1084,7 @@ async def predict(
         meta_vec = None
         img_cv = None
         cam = None
+        meta_features = None
         overlay = None
         mean_preds = None
         gc.collect()
@@ -1075,11 +1116,8 @@ async def predict(
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"error": str(e), "detail": "Prediction failed"})
     finally:
-        del contents, pil_img, img_np, preprocessed_img, img_cv, resized, base_tensor, input_tensor, meta_vec, preds, mean_preds, cam, overlay
+        del contents, pil_img, img_np, preprocessed_img, img_cv, resized, base_tensor, input_tensor, meta_vec, preds, mean_preds, cam, meta_features, overlay
         gc.collect()
-        _torch_mod = sys.modules.get("torch")
-        if _torch_mod is not None and hasattr(_torch_mod, "cuda") and _torch_mod.cuda.is_available():
-            _torch_mod.cuda.empty_cache()
 
 
 # ----------------- Clinical Chatbot (OpenAI gpt-4o-mini) -----------------

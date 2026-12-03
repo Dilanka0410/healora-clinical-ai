@@ -15,13 +15,16 @@ import {
   LogOut,
   WifiOff,
   CheckCircle2,
+  Upload,
 } from 'lucide-react';
 import {
   API_BASE_URL,
   LOGO_URL,
   DEMO_VIDEO_EMBED_URL,
+  LOCALIZATIONS,
   modalT,
   getLocalizedRole,
+  getLocalizedDisease,
   createThumbnailDataUrl,
   dataUrlToFile,
 } from './data/clinicalData';
@@ -43,8 +46,11 @@ import {
   resolveActiveSupabaseUserId,
   saveScanToSupabase,
   fetchUserScansFromSupabase,
+  fetchPriorScansForComparison,
   deleteScanFromSupabase,
   normalizeSupabaseScanRow,
+  computeScanRiskScore,
+  getRawScanImageUrl,
 } from './lib/supabaseClient';
 
 const SESSION_KEY = 'healora_session';
@@ -172,10 +178,10 @@ export default function App() {
   const [clinicianReviewer, setClinicianReviewer] = useState('');
   const [clinicianSaved, setClinicianSaved] = useState(false);
 
-  // Longitudinal Evolution Comparison Modal states
+  // Temporal Evolution Comparison Modal states
   const [showCompareModal, setShowCompareModal] = useState(false);
-  const [compareItems, setCompareItems] = useState({ scan1: null, scan2: null });
-  const [isAnalyzingCustomScan, setIsAnalyzingCustomScan] = useState(false);
+  const [isLoadingCompare, setIsLoadingCompare] = useState(false);
+  const [compareContext, setCompareContext] = useState(null);
   const compareFileInputRef = useRef(null);
 
   // Offline-first rural queue & connectivity states
@@ -722,134 +728,249 @@ export default function App() {
           (entry) => entry.userEmail === currentUser.email || !entry.userEmail
         );
 
-  const openEvolutionVisualizer = (currentPreview) => {
-    if (!result) return;
-    setCompareItems({
-      scan1: {
-        date: '3 Months Ago (Baseline)',
-        imagePreview: currentPreview || preview,
-        diagnosis: result.prediction.diagnosis,
-        confidence: 58.0,
-        diameter: '~4.2mm',
-        risk: result.prediction.risk_level,
-      },
-      scan2: {
-        date: 'Current Assessment',
-        imagePreview: currentPreview || preview,
-        heatmap: result.heatmap_overlay,
-        diagnosis: result.prediction.diagnosis,
-        confidence: parseFloat(result.prediction.confidence).toFixed(2),
-        diameter: '~4.5mm',
-        risk: result.prediction.risk_level,
-      },
-      metrics: {
-        areaChange: '+7.1% (Within Stable Limits)',
-        areaTag: 'Benign Stability',
-        colorDelta: 'Stable Pigment Distribution',
-        evolutionStatus: 'No Rapid Atypia Detected',
-      },
+  const getSiteLabel = (siteId) => {
+    const found = LOCALIZATIONS.find((locItem) => locItem.id === siteId);
+    if (!found) return siteId || 'Not specified';
+    return found[lang] || found.en || siteId;
+  };
+
+  const buildSymptomProgressionText = (priorScan, currentScan) => {
+    const currFlags = currentScan?.symptoms || {};
+    const prevFlags = priorScan?.symptoms || {};
+
+    if (!priorScan || priorScan.isManualUpload) {
+      const activeCurr = [
+        currFlags.isEvolving && 'Evolution (size/shape/color change)',
+        currFlags.isBleeding && 'Bleeding / Oozing',
+        currFlags.isItchy && 'Persistent Itching / Pain',
+      ].filter(Boolean);
+      return activeCurr.length > 0
+        ? `Current reported ABCDE symptoms: ${activeCurr.join(', ')}. Prior symptom log unavailable for manually uploaded photo.`
+        : 'No ABCDE evolving, bleeding, or itching symptoms reported on current assessment.';
+    }
+
+    const checks = [
+      { key: 'isEvolving', label: "Evolution (ABCDE 'E')" },
+      { key: 'isBleeding', label: 'Bleeding / Oozing' },
+      { key: 'isItchy', label: 'Itching / Tenderness' },
+    ];
+
+    const newlyReported = [];
+    const persistent = [];
+    const resolved = [];
+
+    for (const chk of checks) {
+      const had = Boolean(prevFlags[chk.key]);
+      const has = Boolean(currFlags[chk.key]);
+      if (!had && has) newlyReported.push(chk.label);
+      else if (had && has) persistent.push(chk.label);
+      else if (had && !has) resolved.push(chk.label);
+    }
+
+    const parts = [];
+    if (newlyReported.length > 0) parts.push(`New: ${newlyReported.join(', ')}`);
+    if (persistent.length > 0) parts.push(`Persistent: ${persistent.join(', ')}`);
+    if (resolved.length > 0) parts.push(`Resolved: ${resolved.join(', ')}`);
+
+    return parts.length > 0
+      ? parts.join(' | ')
+      : 'No ABCDE symptom progression or red-flag changes reported across compared visits.';
+  };
+
+  const buildTemporalDeltaSummary = (priorScan, currentScan) => {
+    if (!priorScan || priorScan.isManualUpload) {
+      return {
+        riskDeltaLabel: 'Visual Side-by-Side Only (Prior Local Photo Not Analyzed)',
+        riskDeltaTone: 'text-blue-300',
+        riskTierSummary: `Current Triage Tier: ${currentScan?.risk || 'Low (Benign)'}`,
+        symptomSummary: buildSymptomProgressionText(priorScan, currentScan),
+      };
+    }
+
+    const priorRisk =
+      typeof priorScan.riskScore === 'number'
+        ? priorScan.riskScore
+        : computeScanRiskScore(priorScan);
+    const currentRisk =
+      typeof currentScan?.riskScore === 'number'
+        ? currentScan.riskScore
+        : computeScanRiskScore(currentScan);
+
+    let riskDeltaLabel = 'Model risk probability delta unavailable for archived baseline';
+    let riskDeltaTone = 'text-slate-300';
+
+    if (priorRisk !== null && currentRisk !== null) {
+      const diff = Number((currentRisk - priorRisk).toFixed(1));
+      const sign = diff > 0 ? '+' : '';
+      const statusSuffix =
+        diff >= 5
+          ? '(Elevated Malignant Risk)'
+          : diff <= -5
+            ? '(Reduced Malignant Risk)'
+            : '(Stable Risk Profile)';
+      riskDeltaLabel = `${sign}${diff.toFixed(1)}% Risk Score Change ${statusSuffix}`;
+      riskDeltaTone =
+        diff >= 5 ? 'text-rose-400' : diff <= -5 ? 'text-emerald-400' : 'text-blue-300';
+    }
+
+    const priorTier = priorScan.risk || 'Unknown';
+    const currentTier = currentScan?.risk || 'Low (Benign)';
+    const riskTierSummary =
+      priorTier !== currentTier
+        ? `Risk Tier Shift: ${priorTier} → ${currentTier}`
+        : `Risk Tier Unchanged: ${currentTier}`;
+
+    return {
+      riskDeltaLabel,
+      riskDeltaTone,
+      riskTierSummary,
+      symptomSummary: buildSymptomProgressionText(priorScan, currentScan),
+    };
+  };
+
+  const openEvolutionVisualizer = async (compareInput) => {
+    if (!result?.prediction) return;
+
+    const inputObj =
+      compareInput && typeof compareInput === 'object'
+        ? compareInput
+        : { rawImageUrl: compareInput };
+
+    const safeRawPreview = getRawScanImageUrl({
+      rawImageUrl: inputObj.rawImageUrl || preview,
+      heatmapOverlay: result.heatmap_overlay,
+    });
+
+    const currentScan = {
+      id: inputObj.scanId || result.scan_id || null,
+      scanCode: inputObj.scanCode || result.scan_code || null,
+      date: inputObj.date || new Date().toLocaleDateString('en-CA'),
+      loc: inputObj.loc || 'unknown',
+      diagnosis: inputObj.diagnosis || result.prediction.diagnosis,
+      code: inputObj.code || result.prediction.code,
+      risk: inputObj.risk || result.prediction.risk_level,
+      confidence: Number(
+        parseFloat(inputObj.confidence ?? result.prediction.confidence ?? 0).toFixed(1)
+      ),
+      classProbabilities: inputObj.classProbabilities || result.class_probabilities || [],
+      symptoms: inputObj.symptoms || { isEvolving: false, isBleeding: false, isItchy: false },
+      clinicalRedFlags: inputObj.clinicalRedFlags || result.clinical_red_flags || [],
+      rawImageUrl: safeRawPreview,
+    };
+    currentScan.riskScore = computeScanRiskScore(currentScan);
+
+    setCompareContext({
+      mode: 'loading',
+      priors: [],
+      selectedPriorId: null,
+      manualPrior: null,
+      currentScan,
+      fetchError: null,
     });
     setShowCompareModal(true);
+    setIsLoadingCompare(true);
+
+    try {
+      const { priors: supaPriors, error: fetchError } = await fetchPriorScansForComparison({
+        fallbackUser: currentUser,
+        currentScanId: currentScan.id,
+        currentScanCode: currentScan.scanCode,
+        anatomicalSite: currentScan.loc,
+        includeAll: isHealthcareWorker,
+      });
+
+      let resolvedPriors = supaPriors || [];
+
+      // Offline / unconfigured fallback: inspect local archived history, never using heatmap overlays
+      if ((!isSupabaseConfigured || fetchError) && resolvedPriors.length === 0) {
+        const normalizedSite = String(currentScan.loc || '').trim().toLowerCase();
+        resolvedPriors = visibleHistory
+          .filter((entry) => {
+            if (currentScan.id && String(entry.id || entry.scanId || '') === String(currentScan.id)) {
+              return false;
+            }
+            if (
+              currentScan.scanCode &&
+              String(entry.scan_code || entry.refId || '') === String(currentScan.scanCode)
+            ) {
+              return false;
+            }
+            if (
+              normalizedSite &&
+              normalizedSite !== 'unknown' &&
+              entry.loc &&
+              String(entry.loc).trim().toLowerCase() !== 'unknown' &&
+              String(entry.loc).trim().toLowerCase() !== normalizedSite
+            ) {
+              return false;
+            }
+            return Boolean(getRawScanImageUrl(entry));
+          })
+          .map((entry) => ({
+            ...entry,
+            rawImageUrl: getRawScanImageUrl(entry),
+            riskScore: computeScanRiskScore(entry),
+          }));
+      }
+
+      // Only compare with prior scans that actually have a stored raw photo
+      const validRawPriors = resolvedPriors.filter((item) => Boolean(item.rawImageUrl));
+
+      setCompareContext({
+        mode: validRawPriors.length > 0 ? 'prior_found' : 'baseline_only',
+        priors: validRawPriors,
+        selectedPriorId: validRawPriors[0]?.id || validRawPriors[0]?.scan_code || null,
+        manualPrior: null,
+        currentScan,
+        fetchError,
+      });
+    } finally {
+      setIsLoadingCompare(false);
+    }
   };
 
   const handleCustomCompareUpload = (e) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
     const url = URL.createObjectURL(selected);
-    setCompareItems((prev) => ({
-      ...prev,
-      scan1: {
-        ...prev.scan1,
-        date: 'Custom Prior Scan',
-        imagePreview: url,
-        confidence: 'N/A',
-        diameter: 'N/A',
-      },
-      metrics: {
-        areaChange: 'Analyzing Prior Baseline...',
-        areaTag: 'Pending AI Processing',
-        colorDelta: 'Evaluating...',
-        evolutionStatus: 'Running Alignment',
-      },
-    }));
+    const fileDate = selected.lastModified
+      ? new Date(selected.lastModified).toLocaleDateString('en-CA')
+      : 'Local Device Photo';
 
-    setIsAnalyzingCustomScan(true);
-    setTimeout(() => {
-      setCompareItems((prev) => ({
-        ...prev,
-        scan1: {
-          ...prev.scan1,
-          confidence: '54.10',
-          diameter: '~4.1mm',
-        },
-        metrics: {
-          areaChange: '+8.3% (Gradual Evolution)',
-          areaTag: 'Benign Stability',
-          colorDelta: 'Minor Peripheral Darkening',
-          evolutionStatus: 'Low-Velocity Morphological Expansion',
-        },
-      }));
-      setIsAnalyzingCustomScan(false);
-    }, 1200);
+    setCompareContext((prev) =>
+      prev
+        ? {
+            ...prev,
+            mode: 'manual_photo',
+            manualPrior: {
+              isManualUpload: true,
+              rawImageUrl: url,
+              date: fileDate,
+              fileName: selected.name,
+              riskScore: null,
+            },
+          }
+        : prev
+    );
+    e.target.value = '';
   };
 
-  const handleBaselineChange = (e) => {
+  const handleSelectPriorScan = (e) => {
     const val = e.target.value;
     if (val === 'upload') {
       compareFileInputRef.current?.click();
       return;
     }
-
-    const baselineMap = {
-      '3_months': {
-        date: '3 Months Ago (Baseline)',
-        confidence: 58.0,
-        diameter: '~4.2mm',
-        metrics: {
-          areaChange: '+7.1% (Within Stable Limits)',
-          areaTag: 'Benign Stability',
-          colorDelta: 'Stable Pigment Distribution',
-          evolutionStatus: 'No Rapid Atypia Detected',
-        },
-      },
-      '6_months': {
-        date: '6 Months Ago (Baseline)',
-        confidence: 55.0,
-        diameter: '~4.0mm',
-        metrics: {
-          areaChange: '+12.5% (Moderate Growth)',
-          areaTag: 'Close Observation',
-          colorDelta: 'Slight Pigment Darkening',
-          evolutionStatus: 'Progressive Enlargement',
-        },
-      },
-      '1_year': {
-        date: '1 Year Ago (Baseline)',
-        confidence: 52.0,
-        diameter: '~3.8mm',
-        metrics: {
-          areaChange: '+18.4% (Significant Growth)',
-          areaTag: 'Warning: Evolution',
-          colorDelta: 'Asymmetric Pigmentation Emerging',
-          evolutionStatus: 'Atypical Progression Suspected',
-        },
-      },
-    };
-
-    const selected = baselineMap[val];
-    if (selected) {
-      setCompareItems((prev) => ({
-        ...prev,
-        scan1: {
-          ...prev.scan1,
-          date: selected.date,
-          imagePreview: preview,
-          confidence: selected.confidence,
-          diameter: selected.diameter,
-        },
-        metrics: selected.metrics,
-      }));
-    }
+    setCompareContext((prev) =>
+      prev
+        ? {
+            ...prev,
+            mode: 'prior_found',
+            selectedPriorId: val,
+            manualPrior: null,
+          }
+        : prev
+    );
   };
 
   const modalLabels = modalT[lang] || modalT.en;
@@ -1143,6 +1264,11 @@ export default function App() {
                   onSaveHistoryEntry={handleSaveHistoryEntry}
                   onOpenCompare={openEvolutionVisualizer}
                   onOpenClinicianDrawer={() => setShowClinicianDrawer(true)}
+                  onClinicianAuditDecision={({ statusText, reviewer }) => {
+                    if (statusText) setClinicianStatus(statusText);
+                    if (reviewer) setClinicianReviewer(reviewer);
+                    setClinicianSaved(true);
+                  }}
                   clinicianSaved={clinicianSaved}
                   clinicianStatus={clinicianStatus}
                   clinicianNotes={clinicianNotes}
@@ -1397,152 +1523,317 @@ export default function App() {
           </div>
         )}
 
-        {/* Longitudinal Evolution Comparison Modal */}
-        {showCompareModal && compareItems.scan1 && compareItems.scan2 && (
-          <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 md:p-6">
-            <div className="bg-white rounded-3xl p-4 md:p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto space-y-4 md:space-y-5 shadow-2xl border border-slate-200">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="min-w-0">
-                  <h3 className="text-sm md:text-base font-bold text-slate-900 flex items-center gap-1.5">
-                    <GitCompare className="w-4 h-4 md:w-5 md:h-5 text-blue-600 flex-shrink-0" />
-                    <span className="truncate">{modalLabels.title}</span>
-                  </h3>
-                  <p className="text-[11px] md:text-xs text-slate-500">{modalLabels.subtitle}</p>
+        {/* Temporal Evolution Comparison Modal */}
+        {showCompareModal && compareContext?.currentScan && (() => {
+          const {
+            mode,
+            priors = [],
+            selectedPriorId,
+            manualPrior,
+            currentScan,
+          } = compareContext;
+          const activePrior =
+            mode === 'manual_photo'
+              ? manualPrior
+              : priors.find(
+                  (p) => String(p.id || p.scan_code) === String(selectedPriorId)
+                ) || priors[0] || null;
+          const deltaMetrics =
+            activePrior ? buildTemporalDeltaSummary(activePrior, currentScan) : null;
+
+          return (
+            <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 md:p-6">
+              <div className="bg-white rounded-3xl p-4 md:p-6 max-w-4xl w-full max-h-[90vh] overflow-y-auto space-y-4 md:space-y-5 shadow-2xl border border-slate-200">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div className="min-w-0">
+                    <h3 className="text-sm md:text-base font-bold text-slate-900 flex items-center gap-1.5">
+                      <GitCompare className="w-4 h-4 md:w-5 md:h-5 text-blue-600 flex-shrink-0" />
+                      <span className="truncate">{modalLabels.title}</span>
+                    </h3>
+                    <p className="text-[11px] md:text-xs text-slate-500">{modalLabels.subtitle}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCompareModal(false)}
+                    className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
+
+                <input
+                  type="file"
+                  ref={compareFileInputRef}
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleCustomCompareUpload}
+                />
+
+                {isLoadingCompare ? (
+                  <div className="py-12 text-center space-y-3">
+                    <RefreshCw className="w-7 h-7 text-blue-600 animate-spin mx-auto" />
+                    <p className="text-xs font-bold text-slate-700">
+                      Fetching archived prior scans from Supabase...
+                    </p>
+                  </div>
+                ) : activePrior ? (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5">
+                      {/* Left Card: Real Prior Scan or Manually Uploaded Device Photo */}
+                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase">
+                            {activePrior.isManualUpload
+                              ? 'MANUAL PRIOR PHOTO (DEVICE)'
+                              : modalLabels.baseline}
+                          </span>
+                          {priors.length > 0 ? (
+                            <select
+                              value={activePrior.isManualUpload ? 'upload' : selectedPriorId || ''}
+                              onChange={handleSelectPriorScan}
+                              className="text-[11px] font-semibold bg-white px-2 py-1 rounded-lg border border-slate-200 cursor-pointer max-w-[190px]"
+                            >
+                              {priors.map((p) => {
+                                const pid = p.id || p.scan_code;
+                                return (
+                                  <option key={pid} value={pid}>
+                                    {p.date || p.formattedTimestamp} — {p.riskScore !== null ? `${p.riskScore}% Risk` : `${p.confidence}%`}
+                                  </option>
+                                );
+                              })}
+                              <option value="upload">Upload Older Photo...</option>
+                            </select>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => compareFileInputRef.current?.click()}
+                              className="text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 cursor-pointer"
+                            >
+                              Change Photo
+                            </button>
+                          )}
+                        </div>
+
+                        {activePrior.rawImageUrl && (
+                          <img
+                            src={activePrior.rawImageUrl}
+                            alt="Prior Raw Lesion"
+                            className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-slate-200"
+                          />
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="p-2 bg-white rounded-xl border border-slate-200">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              SCAN DATE
+                            </span>
+                            <span className="font-bold text-slate-800 truncate block">
+                              {activePrior.formattedTimestamp || activePrior.date || 'Recorded'}
+                            </span>
+                          </div>
+                          <div className="p-2 bg-white rounded-xl border border-slate-200">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              {modalLabels.riskScore}
+                            </span>
+                            <span className="font-bold text-blue-700">
+                              {activePrior.isManualUpload
+                                ? 'Not Run (Visual Only)'
+                                : activePrior.riskScore !== null
+                                  ? `${activePrior.riskScore}%`
+                                  : 'Unrecorded'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {!activePrior.isManualUpload && (
+                          <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between text-[11px]">
+                            <span className="font-semibold text-slate-700 truncate">
+                              {getLocalizedDisease(activePrior.code, activePrior.diagnosis, lang)}
+                            </span>
+                            <span className="font-bold text-slate-600 flex-shrink-0">
+                              {activePrior.risk}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right Card: Current Assessment (Strictly Raw Image, Never Grad-CAM) */}
+                      <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold text-blue-700 uppercase">
+                            {modalLabels.current}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
+                            {currentScan.date}
+                          </span>
+                        </div>
+
+                        {currentScan.rawImageUrl && (
+                          <img
+                            src={currentScan.rawImageUrl}
+                            alt="Current Raw Lesion"
+                            className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-blue-200"
+                          />
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="p-2 bg-white rounded-xl border border-blue-100">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              ANATOMICAL SITE
+                            </span>
+                            <span className="font-bold text-slate-900 truncate block">
+                              {getSiteLabel(currentScan.loc)}
+                            </span>
+                          </div>
+                          <div className="p-2 bg-white rounded-xl border border-blue-100">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              {modalLabels.riskScore}
+                            </span>
+                            <span className="font-bold text-blue-700">
+                              {currentScan.riskScore !== null
+                                ? `${currentScan.riskScore}%`
+                                : `${currentScan.confidence}%`}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-2 bg-white rounded-xl border border-blue-100 flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-800 truncate">
+                            {getLocalizedDisease(currentScan.code, currentScan.diagnosis, lang)}
+                          </span>
+                          <span className="font-bold text-blue-700 flex-shrink-0">
+                            {currentScan.risk}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Temporal Progression Summary */}
+                    {deltaMetrics && (
+                      <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold flex items-center gap-1.5">
+                            <Activity className="w-4 h-4 text-emerald-400" />
+                            {modalLabels.morphTitle}
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {deltaMetrics.riskTierSummary}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 text-xs">
+                          <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                            <p className="text-[9px] text-slate-400 font-bold uppercase">
+                              {modalLabels.surfaceChange}
+                            </p>
+                            <p className={`font-semibold mt-0.5 ${deltaMetrics.riskDeltaTone}`}>
+                              {deltaMetrics.riskDeltaLabel}
+                            </p>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                            <p className="text-[9px] text-slate-400 font-bold uppercase">
+                              {modalLabels.colorDelta}
+                            </p>
+                            <p className="font-medium text-slate-200 mt-0.5">
+                              {deltaMetrics.symptomSummary}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-slate-400 leading-relaxed">
+                          Note: Smartphone/dermoscopic images without a physical scale ruler do not measure lesion diameter in millimeters.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  /* First Visit: Baseline Recorded State */
+                  <div className="space-y-4">
+                    <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-700 flex-shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                          Baseline Recorded
+                        </span>
+                        <p className="text-xs font-medium text-emerald-950 leading-relaxed">
+                          No prior scan found for this lesion. This image is saved as your baseline for future ABCDE &apos;E&apos; (Evolution) follow-up comparisons.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                      <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold text-blue-700 uppercase">
+                            Baseline Scan (Day 0)
+                          </span>
+                          <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
+                            {currentScan.date}
+                          </span>
+                        </div>
+                        {currentScan.rawImageUrl && (
+                          <img
+                            src={currentScan.rawImageUrl}
+                            alt="Baseline Scan Day 0"
+                            className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-blue-200"
+                          />
+                        )}
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="p-2 bg-white rounded-xl border border-blue-100">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              ANATOMICAL SITE
+                            </span>
+                            <span className="font-bold text-slate-900 truncate block">
+                              {getSiteLabel(currentScan.loc)}
+                            </span>
+                          </div>
+                          <div className="p-2 bg-white rounded-xl border border-blue-100">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              {modalLabels.riskScore}
+                            </span>
+                            <span className="font-bold text-blue-700">
+                              {currentScan.riskScore !== null
+                                ? `${currentScan.riskScore}%`
+                                : `${currentScan.confidence}%`}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 flex flex-col items-center justify-center text-center space-y-3">
+                        <div className="w-11 h-11 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
+                          <Upload className="w-5 h-5" />
+                        </div>
+                        <div className="space-y-1 max-w-xs">
+                          <h4 className="text-xs font-extrabold text-slate-900">
+                            Have an Older Photo on Your Device?
+                          </h4>
+                          <p className="text-[11px] text-slate-600 leading-relaxed">
+                            Upload a previous photo from your gallery to visually compare lesion changes side by side with today&apos;s raw scan.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => compareFileInputRef.current?.click()}
+                          className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                        >
+                          <Upload className="w-4 h-4" />
+                          <span>Upload Prior Photo for Visual Comparison</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowCompareModal(false)}
-                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer"
+                  className="w-full min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  {modalLabels.close}
                 </button>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5">
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">
-                      {modalLabels.baseline}
-                    </span>
-                    <select
-                      onChange={handleBaselineChange}
-                      defaultValue="3_months"
-                      className="text-[11px] font-semibold bg-white px-2 py-1 rounded-lg border border-slate-200 cursor-pointer"
-                    >
-                      <option value="3_months">3 Months Ago</option>
-                      <option value="6_months">6 Months Ago</option>
-                      <option value="1_year">1 Year Ago</option>
-                      <option value="upload">Upload Prior Scan...</option>
-                    </select>
-                    <input
-                      type="file"
-                      ref={compareFileInputRef}
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleCustomCompareUpload}
-                    />
-                  </div>
-                  {compareItems.scan1.imagePreview && (
-                    <img
-                      src={compareItems.scan1.imagePreview}
-                      alt="Baseline"
-                      className="w-full h-36 object-cover bg-black rounded-xl border border-slate-200"
-                    />
-                  )}
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2 bg-white rounded-xl border border-slate-200">
-                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                        {modalLabels.diameter}
-                      </span>
-                      <span className="font-bold text-slate-800">{compareItems.scan1.diameter}</span>
-                    </div>
-                    <div className="p-2 bg-white rounded-xl border border-slate-200">
-                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                        {modalLabels.confidence}
-                      </span>
-                      <span className="font-bold text-blue-600">
-                        {compareItems.scan1.confidence}
-                        {compareItems.scan1.confidence !== 'N/A' && '%'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-blue-700 uppercase">
-                      {modalLabels.current}
-                    </span>
-                    <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
-                      {compareItems.scan2.date}
-                    </span>
-                  </div>
-                  {compareItems.scan2.imagePreview && (
-                    <img
-                      src={compareItems.scan2.heatmap || compareItems.scan2.imagePreview}
-                      alt="Current Scan"
-                      className="w-full h-36 object-cover bg-black rounded-xl border border-blue-200"
-                    />
-                  )}
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2 bg-white rounded-xl border border-blue-100">
-                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                        {modalLabels.diameter}
-                      </span>
-                      <span className="font-bold text-slate-900">{compareItems.scan2.diameter}</span>
-                    </div>
-                    <div className="p-2 bg-white rounded-xl border border-blue-100">
-                      <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                        {modalLabels.confidence}
-                      </span>
-                      <span className="font-bold text-blue-600">
-                        {compareItems.scan2.confidence}%
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold flex items-center gap-1.5">
-                    <Activity className="w-4 h-4 text-emerald-400" />
-                    {modalLabels.morphTitle}
-                  </span>
-                  {isAnalyzingCustomScan && (
-                    <RefreshCw className="w-3.5 h-3.5 text-blue-400 animate-spin" />
-                  )}
-                </div>
-                <div className="grid grid-cols-1 gap-2 text-xs">
-                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
-                    <p className="text-[9px] text-slate-400 font-bold uppercase">
-                      {modalLabels.surfaceChange}
-                    </p>
-                    <p className="font-semibold text-emerald-400 mt-0.5">
-                      {compareItems.metrics?.areaChange}
-                    </p>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
-                    <p className="text-[9px] text-slate-400 font-bold uppercase">
-                      {modalLabels.colorDelta}
-                    </p>
-                    <p className="font-medium text-slate-200 mt-0.5">
-                      {compareItems.metrics?.colorDelta}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowCompareModal(false)}
-                className="w-full min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-xl text-xs cursor-pointer"
-              >
-                {modalLabels.close}
-              </button>
             </div>
-          </div>
-        )}
+          );
+        })()}
     </div>
   );
 }

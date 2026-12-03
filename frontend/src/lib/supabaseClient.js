@@ -325,9 +325,292 @@ export function normalizeSupabaseScanRow(row, userEmail = 'guest') {
     classProbabilities: probabilities,
     clinicalNotes,
     clinicalSummary: clinicalNotes,
+    clinicianAudit: row?.clinician_audit || symptoms?.clinician_audit || null,
     originalImageUrl: row?.original_image_url || null,
     gradcamImageUrl: gradcamImage,
     imagePreview: row?.original_image_url || gradcamImage,
     heatmapOverlay: gradcamImage,
   };
+}
+
+/**
+ * Extract ONLY a raw uploaded lesion image URL/data-URI (never a Grad-CAM heatmap overlay).
+ */
+export function getRawScanImageUrl(scan) {
+  if (!scan) return null;
+  const heatmapSet = new Set(
+    [
+      scan.gradcamImageUrl,
+      scan.gradcam_image_url,
+      scan.gradcam_image,
+      scan.heatmapOverlay,
+      scan.heatmap_overlay,
+    ]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .map((v) => v.trim())
+  );
+
+  const candidates = [
+    scan.rawImageUrl,
+    scan.originalImageUrl,
+    scan.original_image_url,
+    scan.imagePreview,
+  ];
+
+  for (const cand of candidates) {
+    if (typeof cand === 'string' && cand.trim() && !heatmapSet.has(cand.trim())) {
+      return cand.trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Compute model malignant risk probability (mel + bcc + akiec sum, 0..100%)
+ * from class probabilities, or return null if unrecorded.
+ */
+export function computeScanRiskScore(scan) {
+  if (!scan) return null;
+  const probs = Array.isArray(scan.classProbabilities)
+    ? scan.classProbabilities
+    : Array.isArray(scan.class_probabilities)
+      ? scan.class_probabilities
+      : Array.isArray(scan.probabilities)
+        ? scan.probabilities
+        : [];
+
+  if (probs.length > 0) {
+    const malignantCodes = new Set(['mel', 'bcc', 'akiec']);
+    const hasMalignantEntries = probs.some((item) =>
+      malignantCodes.has(String(item?.code || '').toLowerCase())
+    );
+    if (hasMalignantEntries || probs.length >= 3) {
+      const sum = probs.reduce((acc, item) => {
+        const code = String(item?.code || '').toLowerCase();
+        return malignantCodes.has(code) ? acc + Number(item?.probability ?? 0) : acc;
+      }, 0);
+      return Number(Math.min(100, Math.max(0, sum)).toFixed(1));
+    }
+  }
+
+  const conf = Number(scan.confidence ?? scan.confidence_score);
+  if (!Number.isFinite(conf) || conf <= 0) return null;
+
+  const topCode = String(scan.code || '').toLowerCase();
+  const riskStr = String(scan.risk || scan.risk_level || scan.risk_tier || '');
+  if (['mel', 'bcc', 'akiec'].includes(topCode) || /high|critical|malignant/i.test(riskStr)) {
+    return Number(Math.min(100, Math.max(0, conf)).toFixed(1));
+  }
+  return Number(Math.min(100, Math.max(0, 100 - conf)).toFixed(1));
+}
+
+/**
+ * Fetch real previous scans for the same patient/lesion directly from Supabase
+ * (excluding the current scan ID/code and stripping Grad-CAM heatmap images).
+ */
+export async function fetchPriorScansForComparison({
+  fallbackUser = null,
+  currentScanId = null,
+  currentScanCode = null,
+  anatomicalSite = null,
+  includeAll = false,
+} = {}) {
+  if (!supabase) {
+    return { priors: [], error: null };
+  }
+
+  const userId = await resolveActiveSupabaseUserId(fallbackUser);
+  if (!includeAll && !userId) {
+    return { priors: [], error: null };
+  }
+
+  try {
+    let query = supabase
+      .from('scans')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (!includeAll && userId) {
+      query = query.eq('user_id', userId);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      console.error('[Supabase] Failed to fetch prior scans for comparison:', {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+      });
+      return { priors: [], error: error.message };
+    }
+
+    const normalizedSite = String(anatomicalSite || '').trim().toLowerCase();
+    const excludeId = currentScanId ? String(currentScanId).trim() : null;
+    const excludeCode = currentScanCode ? String(currentScanCode).trim() : null;
+
+    const userEmail = fallbackUser?.email || 'guest';
+    const priors = (Array.isArray(data) ? data : [])
+      .map((row) => {
+        const norm = normalizeSupabaseScanRow(row, userEmail);
+        const rawImageUrl = getRawScanImageUrl({
+          ...norm,
+          original_image_url: row?.original_image_url,
+          gradcam_image_url: row?.gradcam_image_url,
+          gradcam_image: row?.gradcam_image,
+        });
+        return {
+          ...norm,
+          rawImageUrl,
+          imagePreview: rawImageUrl,
+          riskScore: computeScanRiskScore(norm),
+        };
+      })
+      .filter((item) => {
+        if (excludeId && String(item.id || '') === excludeId) return false;
+        if (excludeCode && String(item.scan_code || item.refId || '') === excludeCode) return false;
+        if (
+          normalizedSite &&
+          normalizedSite !== 'unknown' &&
+          item.loc &&
+          String(item.loc).trim().toLowerCase() !== 'unknown' &&
+          String(item.loc).trim().toLowerCase() !== normalizedSite
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+    return { priors, error: null };
+  } catch (err) {
+    console.error('[Supabase] Exception fetching prior scans for comparison:', err);
+    return { priors: [], error: err?.message || 'Fetch failed' };
+  }
+}
+
+/**
+ * Log a Medical Officer triage audit decision ("Agree" or "Disagree - Override")
+ * directly onto an existing Supabase `scans` row with schema-resilient fallbacks.
+ */
+export async function updateScanClinicianAudit({
+  scanId = null,
+  scanCode = null,
+  fallbackUser = null,
+  decision,
+  decisionLabel,
+  reviewerName = '',
+  existingNotes = '',
+  existingSymptoms = null,
+}) {
+  const reviewedAt = new Date().toISOString();
+  const cleanReviewer =
+    (reviewerName || '').trim() ||
+    fallbackUser?.name ||
+    fallbackUser?.email ||
+    'Medical Officer';
+
+  const auditMetadata = {
+    decision,
+    label: decisionLabel,
+    reviewer: cleanReviewer,
+    reviewed_at: reviewedAt,
+  };
+
+  if (!supabase) {
+    return { updated: false, record: null, audit: auditMetadata, error: 'Supabase not configured' };
+  }
+
+  const useUuid = isValidUuid(scanId);
+  const cleanCode = typeof scanCode === 'string' && scanCode.trim() ? scanCode.trim() : null;
+  if (!useUuid && !cleanCode) {
+    return { updated: false, record: null, audit: auditMetadata, error: 'Missing scan identifier' };
+  }
+
+  const auditStamp = `[Medical Officer Audit: ${decisionLabel} by ${cleanReviewer} at ${reviewedAt}]`;
+  const cleanedBaseNotes = (existingNotes || '')
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('[Medical Officer Audit:'))
+    .join('\n')
+    .trim();
+  const combinedNotes = cleanedBaseNotes ? `${cleanedBaseNotes}\n${auditStamp}` : auditStamp;
+
+  const baseSymptoms =
+    existingSymptoms && typeof existingSymptoms === 'object' ? existingSymptoms : {};
+  const mergedSymptoms = {
+    ...baseSymptoms,
+    clinician_audit: auditMetadata,
+  };
+
+  const fullPayload = {
+    clinician_audit: auditMetadata,
+    clinician_decision: decisionLabel,
+    clinical_notes: combinedNotes,
+    clinical_summary: combinedNotes,
+    symptoms: mergedSymptoms,
+  };
+
+  const standardPayload = {
+    clinical_notes: combinedNotes,
+    clinical_summary: combinedNotes,
+    symptoms: mergedSymptoms,
+  };
+
+  const minimalPayload = {
+    clinical_notes: combinedNotes,
+  };
+
+  const runUpdate = async (payload) => {
+    let query = supabase.from('scans').update(payload);
+    query = useUuid ? query.eq('id', scanId.trim()) : query.eq('scan_code', cleanCode);
+    const { data, error } = await query.select();
+    return { data, error };
+  };
+
+  try {
+    let { data, error } = await runUpdate(fullPayload);
+
+    if (error && (error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
+      ({ data, error } = await runUpdate(standardPayload));
+      if (error && (error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
+        ({ data, error } = await runUpdate(minimalPayload));
+      }
+    }
+
+    if (error) {
+      console.error('[Supabase] Failed to update clinician audit on scans:', {
+        scanId,
+        scanCode: cleanCode,
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+      });
+      return { updated: false, record: null, audit: auditMetadata, error: error.message };
+    }
+
+    const updatedRow = Array.isArray(data) && data.length > 0 ? data[0] : null;
+    if (!updatedRow) {
+      console.error('[Supabase] Clinician audit update matched 0 rows:', {
+        scanId,
+        scanCode: cleanCode,
+      });
+      return {
+        updated: false,
+        record: null,
+        audit: auditMetadata,
+        error: 'Scan audit row not matched or blocked by RLS policy.',
+      };
+    }
+
+    return { updated: true, record: updatedRow, audit: auditMetadata, error: null };
+  } catch (err) {
+    console.error('[Supabase] Exception updating clinician audit on scans:', err);
+    return {
+      updated: false,
+      record: null,
+      audit: auditMetadata,
+      error: err?.message || 'Audit update failed',
+    };
+  }
 }

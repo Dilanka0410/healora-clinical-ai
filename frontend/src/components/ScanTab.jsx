@@ -29,6 +29,8 @@ import {
   Clock,
   WifiOff,
   Trash2,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import {
   API_BASE_URL,
@@ -45,7 +47,7 @@ import {
   buildWhatsAppReferralUrl,
 } from '../data/clinicalData';
 import { generateClinicalReferralPdf } from '../utils/pdfGenerator';
-import { saveScanToSupabase } from '../lib/supabaseClient';
+import { saveScanToSupabase, updateScanClinicianAudit } from '../lib/supabaseClient';
 import ClinicFinder from '../ClinicFinder';
 import AnatomicalSkinMap from '../AnatomicalSkinMap';
 
@@ -323,6 +325,7 @@ export default function ScanTab({
   onSaveHistoryEntry,
   onOpenCompare,
   onOpenClinicianDrawer,
+  onClinicianAuditDecision,
   clinicianSaved = false,
   clinicianStatus = 'AI Screening Confirmed',
   clinicianNotes = '',
@@ -361,6 +364,8 @@ export default function ScanTab({
   const [fallbackNotice, setFallbackNotice] = useState(false);
   const [qualityWarning, setQualityWarning] = useState(null);
   const [canForceScan, setCanForceScan] = useState(false);
+  const [auditSaving, setAuditSaving] = useState(null); // null | 'agree' | 'override'
+  const [auditFeedback, setAuditFeedback] = useState(null);
   const [heatmapView, setHeatmapView] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth >= 768 ? 'split' : 'heatmap'
   ); // 'heatmap' | 'original' | 'split'
@@ -372,6 +377,8 @@ export default function ScanTab({
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
   const resultsTopRef = useRef(null);
+  const pendingSupabaseSaveRef = useRef(null);
+  const activeScanRecordRef = useRef(null);
 
   const startCamera = async () => {
     try {
@@ -423,6 +430,9 @@ export default function ScanTab({
         setFallbackNotice(false);
         setQualityWarning(null);
         setCanForceScan(false);
+        setAuditFeedback(null);
+        setAuditSaving(null);
+        activeScanRecordRef.current = null;
         stopCamera();
       },
       'image/jpeg',
@@ -441,6 +451,9 @@ export default function ScanTab({
       setFallbackNotice(false);
       setQualityWarning(null);
       setCanForceScan(false);
+      setAuditFeedback(null);
+      setAuditSaving(null);
+      activeScanRecordRef.current = null;
     }
     e.target.value = '';
   };
@@ -458,6 +471,9 @@ export default function ScanTab({
       setFallbackNotice(false);
       setQualityWarning(null);
       setCanForceScan(false);
+      setAuditFeedback(null);
+      setAuditSaving(null);
+      activeScanRecordRef.current = null;
     } catch {
       setError('Could not load sample dermoscopy image.');
     }
@@ -514,9 +530,16 @@ export default function ScanTab({
       data?.scan_code ||
       `HLR-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-    setScanMeta({ refId: uniqueRefId, timestamp: scanTimestamp });
+    setScanMeta({
+      refId: uniqueRefId,
+      scanCode: data?.scan_code || uniqueRefId,
+      scanId: data?.scan_id || null,
+      timestamp: scanTimestamp,
+    });
     setCanForceScan(false);
     setFallbackNotice(isFallback);
+    setAuditFeedback(null);
+    setAuditSaving(null);
     setResult(data);
 
     // Build persistent thumbnail for localStorage scan history
@@ -555,6 +578,21 @@ export default function ScanTab({
     };
 
     // Always save immediately to localStorage history so UI persists reliably even without Supabase
+    activeScanRecordRef.current = {
+      id: resolvedScanId,
+      scan_code: baseEntry.scan_code,
+      clinical_notes: baseEntry.clinicalNotes,
+      symptoms: {
+        age: Number(age ?? 48),
+        sex: String(sex || 'unknown'),
+        isEvolving: Boolean(isEvolving),
+        isBleeding: Boolean(isBleeding),
+        isItchy: Boolean(isItchy),
+        code: String(data.prediction.code || 'nv'),
+        class_probabilities: (data.class_probabilities || []).slice(0, 5),
+      },
+      baseEntry,
+    };
     onSaveHistoryEntry?.(baseEntry);
 
     setTimeout(() => {
@@ -562,7 +600,7 @@ export default function ScanTab({
     }, 150);
 
     // Direct frontend persistence into Supabase `scans` table for both live /predict and fallback/demo scans
-    saveScanToSupabase({
+    const savePromise = saveScanToSupabase({
       user: currentUser,
       predictionData: data,
       scanCode: uniqueRefId,
@@ -578,7 +616,7 @@ export default function ScanTab({
     })
       .then((supaRes) => {
         if (supaRes?.saved && supaRes.record) {
-          onSaveHistoryEntry?.({
+          const updatedEntry = {
             ...baseEntry,
             id: supaRes.record.id || baseEntry.id,
             scanId: supaRes.record.id || baseEntry.scanId,
@@ -596,14 +634,126 @@ export default function ScanTab({
               supaRes.record.gradcam_image ||
               supaRes.record.gradcam_image_url ||
               baseEntry.heatmapOverlay,
-          });
+          };
+          activeScanRecordRef.current = {
+            ...supaRes.record,
+            baseEntry: updatedEntry,
+          };
+          setScanMeta((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  scanId: supaRes.record.id || prev.scanId,
+                  scanCode: supaRes.record.scan_code || prev.scanCode,
+                }
+              : prev
+          );
+          onSaveHistoryEntry?.(updatedEntry);
         } else if (supaRes?.error) {
           console.error('[Healora] Supabase direct scan save failed:', supaRes.error);
         }
+        return supaRes;
       })
       .catch((err) => {
         console.error('[Healora] Supabase direct scan save exception:', err?.message || err);
+        return { saved: false, record: null, error: err?.message || 'Save failed' };
+      })
+      .finally(() => {
+        if (pendingSupabaseSaveRef.current === savePromise) {
+          pendingSupabaseSaveRef.current = null;
+        }
       });
+
+    pendingSupabaseSaveRef.current = savePromise;
+  };
+
+  const handleClinicianAudit = async (decision) => {
+    if (!result?.prediction || auditSaving) return;
+    const isAgree = decision === 'agree';
+    const decisionLabel = isAgree
+      ? 'Clinician Review: Agree with AI Triage'
+      : 'Disagree - Override';
+
+    setAuditSaving(decision);
+
+    try {
+      // Wait for initial Supabase insert to complete so scan row ID exists before updating audit record
+      if (pendingSupabaseSaveRef.current) {
+        await pendingSupabaseSaveRef.current;
+      }
+
+      const activeRec = activeScanRecordRef.current || {};
+      const scanId = activeRec.id || scanMeta?.scanId || result?.scan_id || null;
+      const scanCode =
+        activeRec.scan_code ||
+        scanMeta?.scanCode ||
+        scanMeta?.refId ||
+        result?.scan_code ||
+        null;
+      const existingNotes =
+        activeRec.clinical_notes ||
+        activeRec.clinical_summary ||
+        clinicianNotes ||
+        '';
+      const existingSymptoms = activeRec.symptoms || {
+        age: Number(age ?? 48),
+        sex: String(sex || 'unknown'),
+        isEvolving: Boolean(isEvolving),
+        isBleeding: Boolean(isBleeding),
+        isItchy: Boolean(isItchy),
+        code: String(result.prediction.code || 'nv'),
+        class_probabilities: (result.class_probabilities || []).slice(0, 5),
+      };
+
+      const auditRes = await updateScanClinicianAudit({
+        scanId,
+        scanCode,
+        fallbackUser: currentUser,
+        decision,
+        decisionLabel,
+        reviewerName: clinicianReviewer || currentUser?.name || '',
+        existingNotes,
+        existingSymptoms,
+      });
+
+      if (auditRes.record) {
+        activeScanRecordRef.current = {
+          ...activeRec,
+          ...auditRes.record,
+        };
+      }
+
+      if (activeRec.baseEntry) {
+        onSaveHistoryEntry?.({
+          ...activeRec.baseEntry,
+          clinicalNotes:
+            auditRes.record?.clinical_notes ||
+            auditRes.record?.clinical_summary ||
+            activeRec.baseEntry.clinicalNotes,
+          clinicianAudit: auditRes.audit,
+        });
+      }
+
+      onClinicianAuditDecision?.({
+        decision,
+        label: decisionLabel,
+        statusText: isAgree
+          ? 'AI Screening Confirmed'
+          : 'Clinician Override — Specialist Review',
+        reviewer: auditRes.audit?.reviewer || clinicianReviewer || currentUser?.name || '',
+      });
+
+      setAuditFeedback({
+        decision,
+        label: decisionLabel,
+        reviewer: auditRes.audit?.reviewer || 'Medical Officer',
+        reviewedAt: auditRes.audit?.reviewed_at || new Date().toISOString(),
+        savedToSupabase: auditRes.updated,
+        error: auditRes.error,
+      });
+    } finally {
+      setAuditSaving(null);
+    }
   };
 
   const submitDiagnostic = async (forceScan = false) => {
@@ -623,6 +773,8 @@ export default function ScanTab({
     setFallbackNotice(false);
     setQualityWarning(null);
     setCanForceScan(false);
+    setAuditFeedback(null);
+    setAuditSaving(null);
 
     // Only queue to healora_offline_queue when the browser is actually offline
     const isActuallyOffline =
@@ -1442,6 +1594,92 @@ export default function ScanTab({
               </div>
             </div>
 
+            {/* Clinical Limitation & Calibration Banner */}
+            <div
+              role="note"
+              aria-label="Clinical Limitation and Calibration"
+              className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-[11px] text-slate-600 leading-relaxed"
+            >
+              <Info className="w-4 h-4 text-blue-600 flex-shrink-0 mt-0.5" />
+              <p>
+                Validated on ISIC/HAM10000 dermoscopic archives (88.02% Acc, 96.28% Spec). Prospective validation on Sri Lankan Fitzpatrick IV–V skin tones and smartphone macro imagery is ongoing. For clinical triage support only.
+              </p>
+            </div>
+
+            {/* Medical Officer Audit Feedback */}
+            <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-2xs space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
+                  Medical Officer Audit Feedback
+                </span>
+                {auditFeedback && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                      auditFeedback.decision === 'agree'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3 h-3" />
+                    {auditFeedback.savedToSupabase
+                      ? 'Logged to Supabase Audit Record'
+                      : 'Audit Decision Recorded Locally'}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(auditSaving)}
+                  onClick={() => handleClinicianAudit('agree')}
+                  className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold border transition cursor-pointer disabled:opacity-60 ${
+                    auditFeedback?.decision === 'agree'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                  }`}
+                >
+                  {auditSaving === 'agree' ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Clinician Review: Agree with AI Triage</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(auditSaving)}
+                  onClick={() => handleClinicianAudit('override')}
+                  className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold border transition cursor-pointer disabled:opacity-60 ${
+                    auditFeedback?.decision === 'override'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                      : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
+                  }`}
+                >
+                  {auditSaving === 'override' ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>Disagree - Override</span>
+                </button>
+              </div>
+
+              {auditFeedback && (
+                <p className="text-[10px] text-slate-500 leading-relaxed">
+                  Decision: <span className="font-bold text-slate-700">{auditFeedback.label}</span>
+                  {' · '}Reviewer: <span className="font-semibold text-slate-700">{auditFeedback.reviewer}</span>
+                  {auditFeedback.error ? (
+                    <span className="text-amber-700 font-semibold">
+                      {' '}· Supabase notice: {auditFeedback.error}
+                    </span>
+                  ) : null}
+                </p>
+              )}
+            </div>
+
             {/* Grad-CAM Explainable AI Heatmap */}
             {result.heatmap_overlay && (
               <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
@@ -1615,7 +1853,25 @@ export default function ScanTab({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => onOpenCompare?.(preview)}
+                    onClick={() =>
+                      onOpenCompare?.({
+                        rawImageUrl: preview,
+                        scanId: scanMeta?.scanId || activeScanRecordRef.current?.id || null,
+                        scanCode: scanMeta?.scanCode || scanMeta?.refId || null,
+                        date: scanMeta?.timestamp || new Date().toLocaleDateString('en-CA'),
+                        loc,
+                        age,
+                        sex,
+                        duration,
+                        symptoms: { isEvolving, isBleeding, isItchy },
+                        clinicalRedFlags: result?.clinical_red_flags || [],
+                        diagnosis: result?.prediction?.diagnosis,
+                        code: result?.prediction?.code,
+                        risk: result?.prediction?.risk_level,
+                        confidence: result?.prediction?.confidence,
+                        classProbabilities: result?.class_probabilities || [],
+                      })
+                    }
                     className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold transition cursor-pointer"
                   >
                     <GitCompare className="w-3.5 h-3.5" />

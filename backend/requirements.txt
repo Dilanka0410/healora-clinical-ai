@@ -9,6 +9,5 @@ python-multipart
 openai
 python-dotenv
 google-genai
-gdown
 gTTS
 httpx

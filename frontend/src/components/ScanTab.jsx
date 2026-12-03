@@ -561,37 +561,49 @@ export default function ScanTab({
       resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 150);
 
-    // Optional background Supabase sync (fails silently if env vars or RLS are unconfigured)
-    if (!isFallback) {
-      saveScanToSupabase({
-        user: currentUser,
-        predictionData: data,
-        clinicalNotes: clinicianNotes,
-        age,
-        sex,
-        loc,
-        duration,
+    // Direct frontend persistence into Supabase `scans` table for both live /predict and fallback/demo scans
+    saveScanToSupabase({
+      user: currentUser,
+      predictionData: data,
+      scanCode: uniqueRefId,
+      originalImageUrl: baseEntry.imagePreview,
+      clinicalNotes: clinicianNotes,
+      age,
+      sex,
+      loc,
+      duration,
+      isEvolving,
+      isBleeding,
+      isItchy,
+    })
+      .then((supaRes) => {
+        if (supaRes?.saved && supaRes.record) {
+          onSaveHistoryEntry?.({
+            ...baseEntry,
+            id: supaRes.record.id || baseEntry.id,
+            scanId: supaRes.record.id || baseEntry.scanId,
+            userId: supaRes.record.user_id || baseEntry.userId,
+            createdAt: supaRes.record.created_at || baseEntry.createdAt,
+            clinicalNotes:
+              supaRes.record.clinical_notes ||
+              supaRes.record.clinical_summary ||
+              baseEntry.clinicalNotes,
+            gradcamImageUrl:
+              supaRes.record.gradcam_image ||
+              supaRes.record.gradcam_image_url ||
+              baseEntry.gradcamImageUrl,
+            heatmapOverlay:
+              supaRes.record.gradcam_image ||
+              supaRes.record.gradcam_image_url ||
+              baseEntry.heatmapOverlay,
+          });
+        } else if (supaRes?.error) {
+          console.error('[Healora] Supabase direct scan save failed:', supaRes.error);
+        }
       })
-        .then((supaRes) => {
-          if (supaRes?.saved && supaRes.record) {
-            onSaveHistoryEntry?.({
-              ...baseEntry,
-              id: supaRes.record.id || baseEntry.id,
-              scanId: supaRes.record.id || baseEntry.scanId,
-              userId: supaRes.record.user_id || baseEntry.userId,
-              createdAt: supaRes.record.created_at || baseEntry.createdAt,
-              clinicalNotes: supaRes.record.clinical_notes || baseEntry.clinicalNotes,
-              gradcamImageUrl: supaRes.record.gradcam_image || baseEntry.gradcamImageUrl,
-              heatmapOverlay: supaRes.record.gradcam_image || baseEntry.heatmapOverlay,
-            });
-          } else if (supaRes?.error) {
-            console.error('[Healora] Supabase background scan save failed:', supaRes.error);
-          }
-        })
-        .catch((err) => {
-          console.error('[Healora] Supabase background scan save exception:', err?.message || err);
-        });
-    }
+      .catch((err) => {
+        console.error('[Healora] Supabase direct scan save exception:', err?.message || err);
+      });
   };
 
   const submitDiagnostic = async (forceScan = false) => {

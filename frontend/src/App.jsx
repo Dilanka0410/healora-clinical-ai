@@ -381,8 +381,11 @@ export default function App() {
     const fallbackUser = userIdOverride
       ? { id: userIdOverride }
       : currentUserRef.current;
+    const isStaff = /Doctor|Nurse|Healthcare Worker|PHM|Dermatologist/i.test(
+      currentUserRef.current?.role || ''
+    );
     const targetUserId = await resolveActiveSupabaseUserId(fallbackUser);
-    if (!targetUserId) return;
+    if (!targetUserId && !(isSupabaseConfigured && supabase && isStaff)) return;
 
     setIsRefreshingHistory(true);
     try {
@@ -390,13 +393,16 @@ export default function App() {
       let normalizedRemote = null;
 
       if (isSupabaseConfigured && supabase) {
-        const { rows } = await fetchUserScansFromSupabase({ id: targetUserId });
+        const { rows } = await fetchUserScansFromSupabase(
+          targetUserId ? { id: targetUserId } : fallbackUser,
+          { includeAll: isStaff }
+        );
         if (Array.isArray(rows)) {
           normalizedRemote = rows.map((row) => normalizeSupabaseScanRow(row, userEmail));
         }
       }
 
-      if (normalizedRemote === null) {
+      if (normalizedRemote === null && targetUserId) {
         const res = await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetUserId)}`);
         if (!res.ok) {
           console.error('[Healora] Backend /scans fetch failed:', res.status, res.statusText);
@@ -411,7 +417,7 @@ export default function App() {
         }));
       }
 
-      if (!Array.isArray(normalizedRemote) || normalizedRemote.length === 0) {
+      if (!Array.isArray(normalizedRemote)) {
         return;
       }
 
@@ -592,10 +598,15 @@ export default function App() {
             const supaRes = await saveScanToSupabase({
               user: item.userId ? { id: item.userId } : currentUserRef.current,
               predictionData: data,
+              scanCode: data?.scan_code || uniqueRefId,
+              originalImageUrl: data?.original_image_url || persistentThumb || null,
               age: item.age ?? 45,
               sex: item.sex || 'unknown',
               loc: item.loc || 'unknown',
               duration: item.duration || 'Less than 1 month',
+              isEvolving: Boolean(item.isEvolving),
+              isBleeding: Boolean(item.isBleeding),
+              isItchy: Boolean(item.isItchy),
             });
             supabaseRecord = supaRes?.saved ? supaRes.record : null;
           } catch {

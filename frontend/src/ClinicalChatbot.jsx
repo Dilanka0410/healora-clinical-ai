@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MessageCircle, X, Send, User, Bot, AlertTriangle, RefreshCw, Play, Sparkles, Mic, MicOff, Volume2, Square } from 'lucide-react';
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+import { API_BASE_URL } from './data/clinicalData';
 const CHAT_API_URL = `${API_BASE_URL}/chat`;
 const TTS_API_URL = `${API_BASE_URL}/tts`;
 

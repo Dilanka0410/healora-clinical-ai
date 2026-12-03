@@ -1,21 +1,26 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+const DEFAULT_SUPABASE_URL = 'https://oddrwhdqmzeruouezudm.supabase.co';
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL).trim();
 const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 const hasValidConfig =
   Boolean(supabaseUrl && supabaseAnonKey) &&
   /^https?:\/\//i.test(supabaseUrl) &&
-  !supabaseUrl.includes('your-project-ref') &&
   supabaseAnonKey !== 'your-supabase-anon-key';
 
 let initializedClient = null;
 if (hasValidConfig) {
   try {
     initializedClient = createClient(supabaseUrl, supabaseAnonKey);
-  } catch {
+  } catch (err) {
+    console.error('[Supabase] Failed to initialize client:', err);
     initializedClient = null;
   }
+} else if (!supabaseAnonKey) {
+  console.error(
+    '[Supabase] VITE_SUPABASE_ANON_KEY is missing. Direct frontend Supabase persistence is disabled.'
+  );
 }
 
 export const isSupabaseConfigured = Boolean(initializedClient);
@@ -29,7 +34,7 @@ export function isValidUuid(value) {
 
 /**
  * Resolve the currently logged-in Supabase user's ID, checking Supabase Auth first
- * and falling back to the active app session user's ID.
+ * and falling back to the active app session user's ID or email.
  */
 export async function resolveActiveSupabaseUserId(fallbackUser = null) {
   if (supabase) {
@@ -52,22 +57,22 @@ export async function resolveActiveSupabaseUserId(fallbackUser = null) {
 export async function saveScanToSupabase({
   user,
   predictionData,
+  scanCode = null,
+  originalImageUrl = null,
   clinicalNotes = '',
-  age,
-  sex,
-  loc,
-  duration,
+  age = 45,
+  sex = 'unknown',
+  loc = 'unknown',
+  duration = 'Less than 1 month',
+  isEvolving = false,
+  isBleeding = false,
+  isItchy = false,
 }) {
   if (!supabase || !predictionData?.prediction) {
     return { saved: false, record: null, error: null };
   }
 
-  const userId = await resolveActiveSupabaseUserId(user);
-  if (!userId) {
-    console.warn('[Supabase] Skipped scans insert: no logged-in user_id or email available.');
-    return { saved: false, record: null, error: 'Missing user_id' };
-  }
-
+  const userId = (await resolveActiveSupabaseUserId(user)) || 'guest';
   const pred = predictionData.prediction;
   const probabilities = Array.isArray(predictionData.class_probabilities)
     ? predictionData.class_probabilities
@@ -77,6 +82,11 @@ export async function saveScanToSupabase({
     : [];
   const gradcamImage =
     predictionData.gradcam_image_url || predictionData.heatmap_overlay || null;
+  const origImage = predictionData.original_image_url || originalImageUrl || null;
+  const resolvedScanCode =
+    scanCode ||
+    predictionData.scan_code ||
+    `HLR-${Date.now().toString(36).toUpperCase()}`;
 
   const trimmedNotes = (clinicalNotes || '').trim();
   const autoNotes = [
@@ -87,25 +97,80 @@ export async function saveScanToSupabase({
   ]
     .filter(Boolean)
     .join(', ');
+  const summaryText = trimmedNotes || autoNotes || '';
+  const createdAt = new Date().toISOString();
+  const confScore = Number(pred.confidence ?? 0);
+  const topDiagnosis = pred.diagnosis || pred.code || 'Unknown';
+  const riskValue = pred.risk_level || 'Low (Benign)';
 
-  const scanRecord = {
+  const frontendRecord = {
     user_id: userId,
-    predicted_class: pred.diagnosis || pred.code || 'Unknown',
-    confidence: Number(pred.confidence ?? 0),
+    predicted_class: topDiagnosis,
+    confidence: confScore,
     probabilities,
-    risk_level: pred.risk_level || 'Low (Benign)',
+    risk_level: riskValue,
     abcde_flags: abcdeFlags,
     gradcam_image: gradcamImage,
-    clinical_notes: trimmedNotes || autoNotes || '',
-    created_at: new Date().toISOString(),
+    clinical_notes: summaryText,
+    created_at: createdAt,
+  };
+
+  const backendRecord = {
+    user_id: userId,
+    scan_code: resolvedScanCode,
+    anatomical_site: String(loc || 'unknown'),
+    duration: String(duration || 'Less than 1 month'),
+    symptoms: {
+      age: Number(age ?? 45),
+      sex: String(sex || 'unknown'),
+      isEvolving: Boolean(isEvolving),
+      isBleeding: Boolean(isBleeding),
+      isItchy: Boolean(isItchy),
+      code: String(pred.code || 'nv'),
+      class_probabilities: probabilities.slice(0, 5),
+    },
+    original_image_url: origImage,
+    gradcam_image_url: gradcamImage,
+    top_condition: topDiagnosis,
+    confidence_score: confScore,
+    risk_tier: riskValue,
+    abcde_flags: abcdeFlags,
+    clinical_summary: summaryText,
+    created_at: createdAt,
+  };
+
+  const unifiedRecord = { ...backendRecord, ...frontendRecord };
+
+  const tryInsert = async (payload) => {
+    const { data, error } = await supabase
+      .from('scans')
+      .insert([payload])
+      .select()
+      .single();
+    return { data, error };
   };
 
   try {
-    const { data, error } = await supabase
-      .from('scans')
-      .insert([scanRecord])
-      .select()
-      .single();
+    let { data, error } = await tryInsert(unifiedRecord);
+
+    // Retry with narrower schema subsets if table has only frontend or only backend columns
+    if (error && (error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
+      console.error('[Supabase] Unified scans insert schema mismatch, retrying frontend subset:', {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+      });
+      ({ data, error } = await tryInsert(frontendRecord));
+
+      if (error && (error.code === 'PGRST204' || /column/i.test(error.message || ''))) {
+        console.error('[Supabase] Frontend scans subset mismatch, retrying backend subset:', {
+          message: error.message,
+          code: error.code,
+        });
+        ({ data, error } = await tryInsert(backendRecord));
+      }
+    }
 
     if (error) {
       console.error('[Supabase] Failed to insert into scans:', {
@@ -125,24 +190,33 @@ export async function saveScanToSupabase({
 }
 
 /**
- * Fetch scan history rows for a user directly from Supabase `scans` table.
+ * Fetch scan history rows directly from Supabase `scans` table.
  */
-export async function fetchUserScansFromSupabase(fallbackUser = null) {
+export async function fetchUserScansFromSupabase(
+  fallbackUser = null,
+  { includeAll = false } = {}
+) {
   if (!supabase) {
     return { rows: null, error: null };
   }
 
   const userId = await resolveActiveSupabaseUserId(fallbackUser);
-  if (!userId) {
+  if (!includeAll && !userId) {
     return { rows: null, error: null };
   }
 
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('scans')
       .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (!includeAll && userId) {
+      query = query.eq('user_id', userId);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       console.error('[Supabase] Failed to fetch from scans:', {

@@ -27,6 +27,7 @@ import {
   getLocalizedDisease,
   createThumbnailDataUrl,
   dataUrlToFile,
+  buildLocalClinicalFallback,
 } from './data/clinicalData';
 import WelcomeScreen from './components/WelcomeScreen';
 import SignUpScreen from './components/SignUpScreen';
@@ -50,6 +51,7 @@ import {
   deleteScanFromSupabase,
   normalizeSupabaseScanRow,
   computeScanRiskScore,
+  computeConsistentRiskTier,
   getRawScanImageUrl,
 } from './lib/supabaseClient';
 
@@ -181,6 +183,9 @@ export default function App() {
   // Temporal Evolution Comparison Modal states
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [isLoadingCompare, setIsLoadingCompare] = useState(false);
+  const [isScoringPrior, setIsScoringPrior] = useState(false);
+  const [priorTimeframe, setPriorTimeframe] = useState('1 Month Ago');
+  const [priorScoreError, setPriorScoreError] = useState(null);
   const [compareContext, setCompareContext] = useState(null);
   const compareFileInputRef = useRef(null);
 
@@ -734,19 +739,19 @@ export default function App() {
     return found[lang] || found.en || siteId;
   };
 
+  const getTierBadgeClass = (tier) => {
+    if (tier === 'High Risk') return 'bg-rose-50 text-rose-800 border-rose-200';
+    if (tier === 'Moderate Risk') return 'bg-amber-50 text-amber-800 border-amber-200';
+    if (tier === 'Low Risk') return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    return 'bg-slate-100 text-slate-600 border-slate-200';
+  };
+
   const buildSymptomProgressionText = (priorScan, currentScan) => {
     const currFlags = currentScan?.symptoms || {};
     const prevFlags = priorScan?.symptoms || {};
 
-    if (!priorScan || priorScan.isManualUpload) {
-      const activeCurr = [
-        currFlags.isEvolving && 'Evolution (size/shape/color change)',
-        currFlags.isBleeding && 'Bleeding / Oozing',
-        currFlags.isItchy && 'Persistent Itching / Pain',
-      ].filter(Boolean);
-      return activeCurr.length > 0
-        ? `Current reported ABCDE symptoms: ${activeCurr.join(', ')}. Prior symptom log unavailable for manually uploaded photo.`
-        : 'No ABCDE evolving, bleeding, or itching symptoms reported on current assessment.';
+    if (!priorScan) {
+      return 'Upload or select a prior lesion photo on the left to evaluate ABCDE progression.';
     }
 
     const checks = [
@@ -778,52 +783,58 @@ export default function App() {
   };
 
   const buildTemporalDeltaSummary = (priorScan, currentScan) => {
-    if (!priorScan || priorScan.isManualUpload) {
-      return {
-        riskDeltaLabel: 'Visual Side-by-Side Only (Prior Local Photo Not Analyzed)',
-        riskDeltaTone: 'text-blue-300',
-        riskTierSummary: `Current Triage Tier: ${currentScan?.risk || 'Low (Benign)'}`,
-        symptomSummary: buildSymptomProgressionText(priorScan, currentScan),
-      };
+    const currentRisk =
+      typeof currentScan?.riskScore === 'number'
+        ? currentScan.riskScore
+        : computeScanRiskScore(currentScan);
+    const currentTier = computeConsistentRiskTier(currentRisk);
+
+    if (!priorScan) {
+      return null;
     }
 
     const priorRisk =
       typeof priorScan.riskScore === 'number'
         ? priorScan.riskScore
         : computeScanRiskScore(priorScan);
-    const currentRisk =
-      typeof currentScan?.riskScore === 'number'
-        ? currentScan.riskScore
-        : computeScanRiskScore(currentScan);
+    const priorTier = computeConsistentRiskTier(priorRisk);
 
-    let riskDeltaLabel = 'Model risk probability delta unavailable for archived baseline';
+    let riskDeltaLabel = 'Awaiting prior diagnostic risk score...';
     let riskDeltaTone = 'text-slate-300';
+    let directionBadge = 'Pending';
+    let directionBadgeClass = 'bg-slate-700 text-slate-200 border-slate-600';
 
     if (priorRisk !== null && currentRisk !== null) {
       const diff = Number((currentRisk - priorRisk).toFixed(1));
-      const sign = diff > 0 ? '+' : '';
-      const statusSuffix =
-        diff >= 5
-          ? '(Elevated Malignant Risk)'
-          : diff <= -5
-            ? '(Reduced Malignant Risk)'
-            : '(Stable Risk Profile)';
-      riskDeltaLabel = `${sign}${diff.toFixed(1)}% Risk Score Change ${statusSuffix}`;
-      riskDeltaTone =
-        diff >= 5 ? 'text-rose-400' : diff <= -5 ? 'text-emerald-400' : 'text-blue-300';
+      if (diff === 0) {
+        const isSameClass =
+          String(priorScan.code || '').toLowerCase() ===
+          String(currentScan?.code || '').toLowerCase();
+        riskDeltaLabel = isSameClass
+          ? '0.0% Change — Identical Image / No Progression Detected'
+          : '0.0% Change — No Change Detected';
+        riskDeltaTone = 'text-slate-200';
+        directionBadge = 'No Change Detected';
+        directionBadgeClass = 'bg-slate-700 text-slate-100 border-slate-500';
+      } else if (diff > 0) {
+        riskDeltaLabel = `+${diff.toFixed(1)}% Risk Score Change — Elevated Progression Risk`;
+        riskDeltaTone = 'text-rose-400';
+        directionBadge = 'Elevated Progression Risk';
+        directionBadgeClass = 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+      } else {
+        riskDeltaLabel = `${diff.toFixed(1)}% Risk Score Change — Reduced Risk`;
+        riskDeltaTone = 'text-emerald-400';
+        directionBadge = 'Reduced Risk';
+        directionBadgeClass = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+      }
     }
-
-    const priorTier = priorScan.risk || 'Unknown';
-    const currentTier = currentScan?.risk || 'Low (Benign)';
-    const riskTierSummary =
-      priorTier !== currentTier
-        ? `Risk Tier Shift: ${priorTier} → ${currentTier}`
-        : `Risk Tier Unchanged: ${currentTier}`;
 
     return {
       riskDeltaLabel,
       riskDeltaTone,
-      riskTierSummary,
+      directionBadge,
+      directionBadgeClass,
+      riskTierSummary: `${priorTier} → ${currentTier}`,
       symptomSummary: buildSymptomProgressionText(priorScan, currentScan),
     };
   };
@@ -845,10 +856,12 @@ export default function App() {
       id: inputObj.scanId || result.scan_id || null,
       scanCode: inputObj.scanCode || result.scan_code || null,
       date: inputObj.date || new Date().toLocaleDateString('en-CA'),
+      age: inputObj.age ?? 48,
+      sex: inputObj.sex || 'unknown',
       loc: inputObj.loc || 'unknown',
+      duration: inputObj.duration || 'Less than 1 month',
       diagnosis: inputObj.diagnosis || result.prediction.diagnosis,
       code: inputObj.code || result.prediction.code,
-      risk: inputObj.risk || result.prediction.risk_level,
       confidence: Number(
         parseFloat(inputObj.confidence ?? result.prediction.confidence ?? 0).toFixed(1)
       ),
@@ -858,14 +871,17 @@ export default function App() {
       rawImageUrl: safeRawPreview,
     };
     currentScan.riskScore = computeScanRiskScore(currentScan);
+    currentScan.riskTier = computeConsistentRiskTier(currentScan.riskScore);
+    currentScan.risk = currentScan.riskTier;
 
+    setPriorScoreError(null);
+    setIsScoringPrior(false);
+    // Start cleanly with NO auto-loaded historical scan; let user explicitly upload or select one
     setCompareContext({
-      mode: 'loading',
       priors: [],
       selectedPriorId: null,
-      manualPrior: null,
+      uploadedPrior: null,
       currentScan,
-      fetchError: null,
     });
     setShowCompareModal(true);
     setIsLoadingCompare(true);
@@ -881,7 +897,6 @@ export default function App() {
 
       let resolvedPriors = supaPriors || [];
 
-      // Offline / unconfigured fallback: inspect local archived history, never using heatmap overlays
       if ((!isSupabaseConfigured || fetchError) && resolvedPriors.length === 0) {
         const normalizedSite = String(currentScan.loc || '').trim().toLowerCase();
         resolvedPriors = visibleHistory
@@ -906,70 +921,221 @@ export default function App() {
             }
             return Boolean(getRawScanImageUrl(entry));
           })
-          .map((entry) => ({
-            ...entry,
-            rawImageUrl: getRawScanImageUrl(entry),
-            riskScore: computeScanRiskScore(entry),
-          }));
+          .map((entry) => {
+            const score = computeScanRiskScore(entry);
+            return {
+              ...entry,
+              rawImageUrl: getRawScanImageUrl(entry),
+              riskScore: score,
+              riskTier: computeConsistentRiskTier(score),
+            };
+          });
       }
 
-      // Only compare with prior scans that actually have a stored raw photo
-      const validRawPriors = resolvedPriors.filter((item) => Boolean(item.rawImageUrl));
+      const validRawPriors = resolvedPriors
+        .filter((item) => Boolean(item.rawImageUrl))
+        .map((item) => {
+          const score =
+            typeof item.riskScore === 'number' ? item.riskScore : computeScanRiskScore(item);
+          return {
+            ...item,
+            riskScore: score,
+            riskTier: computeConsistentRiskTier(score),
+          };
+        });
 
-      setCompareContext({
-        mode: validRawPriors.length > 0 ? 'prior_found' : 'baseline_only',
-        priors: validRawPriors,
-        selectedPriorId: validRawPriors[0]?.id || validRawPriors[0]?.scan_code || null,
-        manualPrior: null,
-        currentScan,
-        fetchError,
-      });
+      setCompareContext((prev) =>
+        prev
+          ? {
+              ...prev,
+              priors: validRawPriors,
+            }
+          : prev
+      );
     } finally {
       setIsLoadingCompare(false);
     }
   };
 
-  const handleCustomCompareUpload = (e) => {
-    const selected = e.target.files?.[0];
-    if (!selected) return;
-    const url = URL.createObjectURL(selected);
-    const fileDate = selected.lastModified
-      ? new Date(selected.lastModified).toLocaleDateString('en-CA')
-      : 'Local Device Photo';
+  const analyzeUploadedPriorFile = async (selectedFile) => {
+    if (!selectedFile || !compareContext?.currentScan) return;
+    if (selectedFile.type && !selectedFile.type.startsWith('image/')) {
+      setPriorScoreError('Please select a valid image file (JPG, PNG, or WEBP).');
+      return;
+    }
 
+    const currentScan = compareContext.currentScan;
+    const localUrl = URL.createObjectURL(selectedFile);
+    setPriorScoreError(null);
+    setIsScoringPrior(true);
+
+    // Show uploaded raw preview immediately while /predict runs
     setCompareContext((prev) =>
       prev
         ? {
             ...prev,
-            mode: 'manual_photo',
-            manualPrior: {
-              isManualUpload: true,
-              rawImageUrl: url,
-              date: fileDate,
-              fileName: selected.name,
+            selectedPriorId: null,
+            uploadedPrior: {
+              isUploadedPrior: true,
+              rawImageUrl: localUrl,
+              fileName: selectedFile.name,
+              date: priorTimeframe,
+              diagnosis: 'Scoring prior photo...',
+              code: currentScan.code,
+              confidence: null,
+              classProbabilities: [],
               riskScore: null,
+              riskTier: 'Unknown',
+              symptoms: currentScan.symptoms,
             },
           }
         : prev
     );
+
+    const formData = new FormData();
+    formData.append('image', selectedFile);
+    formData.append('age', currentScan.age ?? 48);
+    formData.append('sex', currentScan.sex || 'unknown');
+    formData.append('localization', currentScan.loc || 'unknown');
+    formData.append('is_evolving', String(Boolean(currentScan.symptoms?.isEvolving)));
+    formData.append('is_bleeding', String(Boolean(currentScan.symptoms?.isBleeding)));
+    formData.append('is_itchy', String(Boolean(currentScan.symptoms?.isItchy)));
+    formData.append('duration', currentScan.duration || 'Less than 1 month');
+    formData.append('force_scan', 'true');
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 45000) : null;
+    let serverResponded = false;
+    let gatewayUnavailable = false;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/predict`, {
+        method: 'POST',
+        body: formData,
+        signal: controller?.signal,
+      });
+      serverResponded = true;
+
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        gatewayUnavailable = true;
+        throw new Error(`Cloud AI server temporarily unavailable (HTTP ${res.status}).`);
+      }
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.prediction) {
+        throw new Error(data?.detail || data?.error || 'Failed to score prior image via /predict.');
+      }
+
+      const classProbabilities = data.class_probabilities || [];
+      const riskScore = computeScanRiskScore({
+        ...data.prediction,
+        classProbabilities,
+      });
+      const riskTier = computeConsistentRiskTier(riskScore);
+
+      setCompareContext((prev) =>
+        prev
+          ? {
+              ...prev,
+              selectedPriorId: null,
+              uploadedPrior: {
+                isUploadedPrior: true,
+                rawImageUrl: localUrl,
+                fileName: selectedFile.name,
+                date: priorTimeframe,
+                diagnosis: data.prediction.diagnosis,
+                code: data.prediction.code,
+                confidence: Number(parseFloat(data.prediction.confidence ?? 0).toFixed(1)),
+                classProbabilities,
+                riskScore,
+                riskTier,
+                risk: riskTier,
+                symptoms: currentScan.symptoms,
+              },
+            }
+          : prev
+      );
+    } catch (err) {
+      if (!serverResponded || gatewayUnavailable || err?.name === 'AbortError') {
+        const fallback = buildLocalClinicalFallback({
+          age: currentScan.age ?? 48,
+          loc: currentScan.loc || 'unknown',
+          isEvolving: Boolean(currentScan.symptoms?.isEvolving),
+          isBleeding: Boolean(currentScan.symptoms?.isBleeding),
+          isItchy: Boolean(currentScan.symptoms?.isItchy),
+          duration: currentScan.duration || 'Less than 1 month',
+          heatmapOverlay: null,
+        });
+        const classProbabilities = fallback.class_probabilities || [];
+        const riskScore = computeScanRiskScore({
+          ...fallback.prediction,
+          classProbabilities,
+        });
+        const riskTier = computeConsistentRiskTier(riskScore);
+        setPriorScoreError('Cloud AI server unreachable — scored with local baseline model.');
+        setCompareContext((prev) =>
+          prev
+            ? {
+                ...prev,
+                selectedPriorId: null,
+                uploadedPrior: {
+                  isUploadedPrior: true,
+                  rawImageUrl: localUrl,
+                  fileName: selectedFile.name,
+                  date: priorTimeframe,
+                  diagnosis: fallback.prediction.diagnosis,
+                  code: fallback.prediction.code,
+                  confidence: Number(parseFloat(fallback.prediction.confidence ?? 0).toFixed(1)),
+                  classProbabilities,
+                  riskScore,
+                  riskTier,
+                  risk: riskTier,
+                  symptoms: currentScan.symptoms,
+                },
+              }
+            : prev
+        );
+      } else {
+        setPriorScoreError(err?.message || 'Unable to score uploaded prior photo.');
+      }
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      setIsScoringPrior(false);
+    }
+  };
+
+  const handleCustomCompareUpload = (e) => {
+    const selected = e.target.files?.[0];
+    if (selected) {
+      analyzeUploadedPriorFile(selected);
+    }
     e.target.value = '';
   };
 
   const handleSelectPriorScan = (e) => {
     const val = e.target.value;
-    if (val === 'upload') {
-      compareFileInputRef.current?.click();
+    setPriorScoreError(null);
+    if (!val) {
+      setCompareContext((prev) =>
+        prev ? { ...prev, selectedPriorId: null, uploadedPrior: null } : prev
+      );
       return;
     }
     setCompareContext((prev) =>
       prev
         ? {
             ...prev,
-            mode: 'prior_found',
             selectedPriorId: val,
-            manualPrior: null,
+            uploadedPrior: null,
           }
         : prev
+    );
+  };
+
+  const handleResetPriorUpload = () => {
+    setPriorScoreError(null);
+    setCompareContext((prev) =>
+      prev ? { ...prev, selectedPriorId: null, uploadedPrior: null } : prev
     );
   };
 
@@ -1526,20 +1692,20 @@ export default function App() {
         {/* Temporal Evolution Comparison Modal */}
         {showCompareModal && compareContext?.currentScan && (() => {
           const {
-            mode,
             priors = [],
             selectedPriorId,
-            manualPrior,
+            uploadedPrior,
             currentScan,
           } = compareContext;
-          const activePrior =
-            mode === 'manual_photo'
-              ? manualPrior
-              : priors.find(
-                  (p) => String(p.id || p.scan_code) === String(selectedPriorId)
-                ) || priors[0] || null;
-          const deltaMetrics =
-            activePrior ? buildTemporalDeltaSummary(activePrior, currentScan) : null;
+          const selectedArchivePrior = selectedPriorId
+            ? priors.find((p) => String(p.id || p.scan_code) === String(selectedPriorId)) || null
+            : null;
+          const activePrior = uploadedPrior || selectedArchivePrior;
+          const deltaMetrics = activePrior
+            ? buildTemporalDeltaSummary(activePrior, currentScan)
+            : null;
+          const currentTier = computeConsistentRiskTier(currentScan.riskScore);
+          const priorTier = activePrior ? computeConsistentRiskTier(activePrior.riskScore) : null;
 
           return (
             <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 md:p-6">
@@ -1569,257 +1735,308 @@ export default function App() {
                   onChange={handleCustomCompareUpload}
                 />
 
-                {isLoadingCompare ? (
-                  <div className="py-12 text-center space-y-3">
-                    <RefreshCw className="w-7 h-7 text-blue-600 animate-spin mx-auto" />
-                    <p className="text-xs font-bold text-slate-700">
-                      Fetching archived prior scans from Supabase...
-                    </p>
-                  </div>
-                ) : activePrior ? (
-                  <>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5">
-                      {/* Left Card: Real Prior Scan or Manually Uploaded Device Photo */}
-                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-bold text-slate-500 uppercase">
-                            {activePrior.isManualUpload
-                              ? 'MANUAL PRIOR PHOTO (DEVICE)'
-                              : modalLabels.baseline}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-5 items-stretch">
+                  {/* Left Card: Dedicated Upload Prior Photo Dropzone OR Scored Prior Scan */}
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 flex flex-col">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-slate-600 uppercase">
+                        පෙර ස්කෑන් පරීක්ෂණය / Prior Scan
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {priors.length > 0 ? (
+                          <select
+                            aria-label="Or pick from saved scans"
+                            value={selectedPriorId || ''}
+                            onChange={handleSelectPriorScan}
+                            className="text-[10px] font-semibold bg-white px-2 py-1 rounded-lg border border-slate-200 cursor-pointer max-w-[175px]"
+                          >
+                            <option value="">Or pick from saved scans ({priors.length})</option>
+                            {priors.map((p) => {
+                              const pid = p.id || p.scan_code;
+                              const tier = computeConsistentRiskTier(p.riskScore);
+                              return (
+                                <option key={pid} value={pid}>
+                                  {p.date || p.formattedTimestamp} — {p.riskScore !== null ? `${p.riskScore}%` : `${p.confidence}%`} ({tier})
+                                </option>
+                              );
+                            })}
+                          </select>
+                        ) : isLoadingCompare ? (
+                          <span className="text-[10px] text-slate-400 font-semibold flex items-center gap-1">
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                            Checking archive...
                           </span>
-                          {priors.length > 0 ? (
-                            <select
-                              value={activePrior.isManualUpload ? 'upload' : selectedPriorId || ''}
-                              onChange={handleSelectPriorScan}
-                              className="text-[11px] font-semibold bg-white px-2 py-1 rounded-lg border border-slate-200 cursor-pointer max-w-[190px]"
-                            >
-                              {priors.map((p) => {
-                                const pid = p.id || p.scan_code;
-                                return (
-                                  <option key={pid} value={pid}>
-                                    {p.date || p.formattedTimestamp} — {p.riskScore !== null ? `${p.riskScore}% Risk` : `${p.confidence}%`}
-                                  </option>
-                                );
-                              })}
-                              <option value="upload">Upload Older Photo...</option>
-                            </select>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => compareFileInputRef.current?.click()}
-                              className="text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 cursor-pointer"
-                            >
-                              Change Photo
-                            </button>
-                          )}
-                        </div>
-
-                        {activePrior.rawImageUrl && (
-                          <img
-                            src={activePrior.rawImageUrl}
-                            alt="Prior Raw Lesion"
-                            className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-slate-200"
-                          />
-                        )}
-
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="p-2 bg-white rounded-xl border border-slate-200">
-                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                              SCAN DATE
-                            </span>
-                            <span className="font-bold text-slate-800 truncate block">
-                              {activePrior.formattedTimestamp || activePrior.date || 'Recorded'}
-                            </span>
-                          </div>
-                          <div className="p-2 bg-white rounded-xl border border-slate-200">
-                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                              {modalLabels.riskScore}
-                            </span>
-                            <span className="font-bold text-blue-700">
-                              {activePrior.isManualUpload
-                                ? 'Not Run (Visual Only)'
-                                : activePrior.riskScore !== null
-                                  ? `${activePrior.riskScore}%`
-                                  : 'Unrecorded'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {!activePrior.isManualUpload && (
-                          <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between text-[11px]">
-                            <span className="font-semibold text-slate-700 truncate">
-                              {getLocalizedDisease(activePrior.code, activePrior.diagnosis, lang)}
-                            </span>
-                            <span className="font-bold text-slate-600 flex-shrink-0">
-                              {activePrior.risk}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Right Card: Current Assessment (Strictly Raw Image, Never Grad-CAM) */}
-                      <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-bold text-blue-700 uppercase">
-                            {modalLabels.current}
-                          </span>
-                          <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
-                            {currentScan.date}
-                          </span>
-                        </div>
-
-                        {currentScan.rawImageUrl && (
-                          <img
-                            src={currentScan.rawImageUrl}
-                            alt="Current Raw Lesion"
-                            className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-blue-200"
-                          />
-                        )}
-
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="p-2 bg-white rounded-xl border border-blue-100">
-                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                              ANATOMICAL SITE
-                            </span>
-                            <span className="font-bold text-slate-900 truncate block">
-                              {getSiteLabel(currentScan.loc)}
-                            </span>
-                          </div>
-                          <div className="p-2 bg-white rounded-xl border border-blue-100">
-                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                              {modalLabels.riskScore}
-                            </span>
-                            <span className="font-bold text-blue-700">
-                              {currentScan.riskScore !== null
-                                ? `${currentScan.riskScore}%`
-                                : `${currentScan.confidence}%`}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="p-2 bg-white rounded-xl border border-blue-100 flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-slate-800 truncate">
-                            {getLocalizedDisease(currentScan.code, currentScan.diagnosis, lang)}
-                          </span>
-                          <span className="font-bold text-blue-700 flex-shrink-0">
-                            {currentScan.risk}
-                          </span>
-                        </div>
+                        ) : null}
                       </div>
                     </div>
 
-                    {/* Temporal Progression Summary */}
-                    {deltaMetrics && (
-                      <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold flex items-center gap-1.5">
-                            <Activity className="w-4 h-4 text-emerald-400" />
-                            {modalLabels.morphTitle}
-                          </span>
-                          <span className="text-[10px] font-semibold text-slate-400">
-                            {deltaMetrics.riskTierSummary}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 gap-2 text-xs">
-                          <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
-                            <p className="text-[9px] text-slate-400 font-bold uppercase">
-                              {modalLabels.surfaceChange}
-                            </p>
-                            <p className={`font-semibold mt-0.5 ${deltaMetrics.riskDeltaTone}`}>
-                              {deltaMetrics.riskDeltaLabel}
-                            </p>
-                          </div>
-                          <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
-                            <p className="text-[9px] text-slate-400 font-bold uppercase">
-                              {modalLabels.colorDelta}
-                            </p>
-                            <p className="font-medium text-slate-200 mt-0.5">
-                              {deltaMetrics.symptomSummary}
-                            </p>
-                          </div>
-                        </div>
-                        <p className="text-[10px] text-slate-400 leading-relaxed">
-                          Note: Smartphone/dermoscopic images without a physical scale ruler do not measure lesion diameter in millimeters.
-                        </p>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  /* First Visit: Baseline Recorded State */
-                  <div className="space-y-4">
-                    <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-700 flex-shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
-                          Baseline Recorded
-                        </span>
-                        <p className="text-xs font-medium text-emerald-950 leading-relaxed">
-                          No prior scan found for this lesion. This image is saved as your baseline for future ABCDE &apos;E&apos; (Evolution) follow-up comparisons.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-                      <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-bold text-blue-700 uppercase">
-                            Baseline Scan (Day 0)
-                          </span>
-                          <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
-                            {currentScan.date}
-                          </span>
-                        </div>
-                        {currentScan.rawImageUrl && (
-                          <img
-                            src={currentScan.rawImageUrl}
-                            alt="Baseline Scan Day 0"
-                            className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-blue-200"
-                          />
-                        )}
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="p-2 bg-white rounded-xl border border-blue-100">
-                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                              ANATOMICAL SITE
-                            </span>
-                            <span className="font-bold text-slate-900 truncate block">
-                              {getSiteLabel(currentScan.loc)}
-                            </span>
-                          </div>
-                          <div className="p-2 bg-white rounded-xl border border-blue-100">
-                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
-                              {modalLabels.riskScore}
-                            </span>
-                            <span className="font-bold text-blue-700">
-                              {currentScan.riskScore !== null
-                                ? `${currentScan.riskScore}%`
-                                : `${currentScan.confidence}%`}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-300 flex flex-col items-center justify-center text-center space-y-3">
-                        <div className="w-11 h-11 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center">
+                    {!activePrior ? (
+                      <div
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const dropped = e.dataTransfer?.files?.[0];
+                          if (dropped) analyzeUploadedPriorFile(dropped);
+                        }}
+                        className="flex-1 min-h-[260px] p-4 rounded-xl bg-white border-2 border-dashed border-blue-200 hover:border-blue-400 transition flex flex-col items-center justify-center text-center space-y-3"
+                      >
+                        <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100">
                           <Upload className="w-5 h-5" />
                         </div>
                         <div className="space-y-1 max-w-xs">
-                          <h4 className="text-xs font-extrabold text-slate-900">
-                            Have an Older Photo on Your Device?
-                          </h4>
-                          <p className="text-[11px] text-slate-600 leading-relaxed">
-                            Upload a previous photo from your gallery to visually compare lesion changes side by side with today&apos;s raw scan.
+                          <p className="text-xs font-extrabold text-slate-900">
+                            Upload Older Photo of This Lesion / පෙර ඡායාරූපයක් එක් කරන්න
+                          </p>
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            Scored through the exact same diagnostic AI pipeline using today&apos;s patient profile ({getSiteLabel(currentScan.loc)}) so both risk scores match cleanly.
                           </p>
                         </div>
+
+                        <div className="w-full max-w-[220px] space-y-1 text-left">
+                          <label className="block text-[9px] font-bold uppercase text-slate-400">
+                            Prior Photo Timeframe (Optional)
+                          </label>
+                          <select
+                            value={priorTimeframe}
+                            onChange={(e) => setPriorTimeframe(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700"
+                          >
+                            <option value="1 Month Ago">1 Month Ago</option>
+                            <option value="3 Months Ago">3 Months Ago</option>
+                            <option value="6 Months Ago">6 Months Ago</option>
+                            <option value="1 Year Ago">1 Year Ago</option>
+                          </select>
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => compareFileInputRef.current?.click()}
                           className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
                         >
                           <Upload className="w-4 h-4" />
-                          <span>Upload Prior Photo for Visual Comparison</span>
+                          <span>Select Older Lesion Photo</span>
                         </button>
                       </div>
+                    ) : (
+                      <>
+                        <div className="relative">
+                          {activePrior.rawImageUrl && (
+                            <img
+                              src={activePrior.rawImageUrl}
+                              alt="Prior Raw Lesion"
+                              className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-slate-200"
+                            />
+                          )}
+                          {isScoringPrior && (
+                            <div className="absolute inset-0 bg-slate-900/70 rounded-xl flex flex-col items-center justify-center text-white gap-2">
+                              <RefreshCw className="w-6 h-6 animate-spin text-blue-300" />
+                              <span className="text-[11px] font-bold">
+                                Scoring prior photo via /predict...
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="p-2 bg-white rounded-xl border border-slate-200">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              PRIOR TIMEFRAME / DATE
+                            </span>
+                            {activePrior.isUploadedPrior ? (
+                              <select
+                                value={priorTimeframe}
+                                onChange={(e) => {
+                                  const nextFrame = e.target.value;
+                                  setPriorTimeframe(nextFrame);
+                                  setCompareContext((prev) =>
+                                    prev?.uploadedPrior
+                                      ? {
+                                          ...prev,
+                                          uploadedPrior: { ...prev.uploadedPrior, date: nextFrame },
+                                        }
+                                      : prev
+                                  );
+                                }}
+                                className="w-full mt-0.5 text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
+                              >
+                                <option value="1 Month Ago">1 Month Ago</option>
+                                <option value="3 Months Ago">3 Months Ago</option>
+                                <option value="6 Months Ago">6 Months Ago</option>
+                                <option value="1 Year Ago">1 Year Ago</option>
+                              </select>
+                            ) : (
+                              <span className="font-bold text-slate-800 truncate block">
+                                {activePrior.formattedTimestamp || activePrior.date || 'Archived'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2 bg-white rounded-xl border border-slate-200">
+                            <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                              {modalLabels.riskScore}
+                            </span>
+                            <span className="font-bold text-blue-700">
+                              {activePrior.riskScore !== null
+                                ? `${activePrior.riskScore}%`
+                                : isScoringPrior
+                                  ? 'Scoring...'
+                                  : 'Unrecorded'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-2 bg-white rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-slate-700 truncate">
+                            {getLocalizedDisease(activePrior.code, activePrior.diagnosis, lang)}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border flex-shrink-0 ${getTierBadgeClass(priorTier)}`}
+                          >
+                            {priorTier}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => compareFileInputRef.current?.click()}
+                            disabled={isScoringPrior}
+                            className="flex-1 min-h-[34px] text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-200 cursor-pointer disabled:opacity-60"
+                          >
+                            Upload Another Photo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleResetPriorUpload}
+                            disabled={isScoringPrior}
+                            className="min-h-[34px] px-3 text-[11px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded-xl border border-slate-200 cursor-pointer disabled:opacity-60"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {priorScoreError && (
+                      <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                        {priorScoreError}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Right Card: Current Assessment (Strictly Raw Image, Never Grad-CAM) */}
+                  <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200 space-y-2.5 flex flex-col">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-blue-700 uppercase">
+                        {modalLabels.current}
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded">
+                        {currentScan.date}
+                      </span>
                     </div>
+
+                    {currentScan.rawImageUrl && (
+                      <img
+                        src={currentScan.rawImageUrl}
+                        alt="Current Raw Lesion"
+                        className="w-full h-44 object-contain bg-slate-950 rounded-xl border border-blue-200"
+                      />
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="p-2 bg-white rounded-xl border border-blue-100">
+                        <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                          ANATOMICAL SITE
+                        </span>
+                        <span className="font-bold text-slate-900 truncate block">
+                          {getSiteLabel(currentScan.loc)}
+                        </span>
+                      </div>
+                      <div className="p-2 bg-white rounded-xl border border-blue-100">
+                        <span className="text-[9px] text-slate-400 font-bold uppercase block">
+                          {modalLabels.riskScore}
+                        </span>
+                        <span className="font-bold text-blue-700">
+                          {currentScan.riskScore !== null
+                            ? `${currentScan.riskScore}%`
+                            : `${currentScan.confidence}%`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-2 bg-white rounded-xl border border-blue-100 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-slate-800 truncate">
+                        {getLocalizedDisease(currentScan.code, currentScan.diagnosis, lang)}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border flex-shrink-0 ${getTierBadgeClass(currentTier)}`}
+                      >
+                        {currentTier}
+                      </span>
+                    </div>
+
+                    <p className="text-[10px] text-slate-500 mt-auto leading-relaxed">
+                      Showing raw clinical photograph only (Grad-CAM overlay excluded). Risk Tier follows the shared ≥45% High Risk / 25–44.9% Moderate Risk / &lt;25% Low Risk calibration scale.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bottom Delta Summary Banner */}
+                {deltaMetrics ? (
+                  <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold flex items-center gap-1.5">
+                        <Activity className="w-4 h-4 text-emerald-400" />
+                        {modalLabels.morphTitle}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-semibold text-slate-300">
+                          {deltaMetrics.riskTierSummary}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${deltaMetrics.directionBadgeClass}`}
+                        >
+                          {deltaMetrics.directionBadge}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 text-xs">
+                      <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                        <p className="text-[9px] text-slate-400 font-bold uppercase">
+                          {modalLabels.surfaceChange}
+                        </p>
+                        <p className={`font-semibold mt-0.5 ${deltaMetrics.riskDeltaTone}`}>
+                          {deltaMetrics.riskDeltaLabel}
+                        </p>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700">
+                        <p className="text-[9px] text-slate-400 font-bold uppercase">
+                          {modalLabels.colorDelta}
+                        </p>
+                        <p className="font-medium text-slate-200 mt-0.5">
+                          {deltaMetrics.symptomSummary}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      Note: Smartphone/dermoscopic images without a physical scale ruler do not measure lesion diameter in millimeters.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-2xl bg-slate-900 text-white flex items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Activity className="w-4 h-4 text-blue-400" />
+                        Ready for Longitudinal Comparison
+                      </p>
+                      <p className="text-[11px] text-slate-300">
+                        Upload an older lesion photo on the left (or pick an archived scan) to calculate the risk score delta and tier progression.
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold border flex-shrink-0 ${getTierBadgeClass(currentTier)}`}
+                    >
+                      Current: {currentTier}
+                    </span>
                   </div>
                 )}
 

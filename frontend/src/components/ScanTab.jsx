@@ -45,6 +45,7 @@ import {
   getLocalizedDisease,
   createThumbnailDataUrl,
   buildWhatsAppReferralUrl,
+  buildLocalClinicalFallback,
 } from '../data/clinicalData';
 import { generateClinicalReferralPdf } from '../utils/pdfGenerator';
 import { saveScanToSupabase, updateScanClinicianAudit } from '../lib/supabaseClient';
@@ -222,99 +223,6 @@ function createGradCamPreviewOverlay(src) {
     img.onerror = () => resolve(src);
     img.src = src;
   });
-}
-
-function buildLocalClinicalFallback({
-  age,
-  loc,
-  isEvolving,
-  isBleeding,
-  isItchy,
-  duration,
-  heatmapOverlay,
-}) {
-  const highRiskSites = ['face', 'scalp', 'ear', 'back', 'neck', 'acral'];
-  const isExposedSite = highRiskSites.includes((loc || '').toLowerCase());
-  const olderAge = Number(age) >= 55;
-
-  let topCode = 'nv';
-  let diagnosis = 'Melanocytic Nevus';
-  let riskLevel = 'Low (Benign)';
-  let confidence = 83.6;
-  let symptomEscalated = false;
-
-  if (isBleeding && isEvolving) {
-    topCode = 'mel';
-    diagnosis = 'Melanoma';
-    riskLevel = 'Critical (Malignant)';
-    confidence = 79.4;
-    symptomEscalated = true;
-  } else if (isBleeding || (isEvolving && isItchy)) {
-    topCode = 'bcc';
-    diagnosis = 'Basal Cell Carcinoma';
-    riskLevel = 'High (Malignant)';
-    confidence = 76.8;
-    symptomEscalated = true;
-  } else if (isEvolving || isItchy || duration === 'More than 6 months' || (isExposedSite && olderAge)) {
-    topCode = 'akiec';
-    diagnosis = 'Actinic Keratosis';
-    riskLevel = 'Moderate';
-    confidence = 74.2;
-    symptomEscalated = Boolean(isEvolving || isItchy);
-  }
-
-  const baseScores = {
-    nv: { label: 'Melanocytic Nevus', risk: 'Low (Benign)', p: 5.2 },
-    mel: { label: 'Melanoma', risk: 'Critical (Malignant)', p: 3.1 },
-    bkl: { label: 'Benign Keratosis', risk: 'Low (Benign)', p: 4.8 },
-    bcc: { label: 'Basal Cell Carcinoma', risk: 'High (Malignant)', p: 2.9 },
-    akiec: { label: 'Actinic Keratosis', risk: 'Moderate', p: 3.4 },
-    vasc: { label: 'Vascular Lesion', risk: 'Low (Benign)', p: 1.6 },
-    df: { label: 'Dermatofibroma', risk: 'Low (Benign)', p: 1.2 },
-  };
-
-  const otherKeys = Object.keys(baseScores).filter((k) => k !== topCode);
-  const otherSum = otherKeys.reduce((acc, k) => acc + baseScores[k].p, 0);
-  const remaining = Math.max(0, 100 - confidence);
-  const scale = otherSum > 0 ? remaining / otherSum : 1;
-
-  const classProbabilities = [
-    {
-      code: topCode,
-      label: diagnosis,
-      risk: riskLevel,
-      probability: Number(confidence.toFixed(2)),
-    },
-    ...otherKeys.map((k) => ({
-      code: k,
-      label: baseScores[k].label,
-      risk: baseScores[k].risk,
-      probability: Number((baseScores[k].p * scale).toFixed(2)),
-    })),
-  ].sort((a, b) => b.probability - a.probability);
-
-  const redFlags = [];
-  if (isEvolving) redFlags.push('ABCDE "E" Criterion: Reported recent change in size, shape, or pigment.');
-  if (isBleeding) redFlags.push('Spontaneous bleeding, oozing, or surface ulceration reported.');
-  if (isItchy) redFlags.push('Persistent pruritus or tenderness reported at lesion site.');
-  if (duration && duration !== 'Less than 1 month') {
-    redFlags.push(`Lesion persistence (${duration}) on ${loc || 'skin'} site.`);
-  }
-
-  return {
-    prediction: {
-      code: topCode,
-      diagnosis,
-      risk_level: riskLevel,
-      confidence,
-      is_uncertain: false,
-      is_inconclusive: false,
-      symptom_escalated: symptomEscalated,
-    },
-    clinical_red_flags: redFlags,
-    class_probabilities: classProbabilities,
-    heatmap_overlay: heatmapOverlay || null,
-  };
 }
 
 export default function ScanTab({

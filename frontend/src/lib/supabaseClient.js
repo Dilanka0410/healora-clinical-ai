@@ -405,6 +405,22 @@ export function computeScanRiskScore(scan) {
 }
 
 /**
+ * Deterministic risk tier mapping matching backend/main.py MALIGNANCY_OVERRIDE_THRESHOLD (0.45):
+ * >= 45.0% combined malignant probability -> High Risk
+ * 25.0%..44.9% borderline elevated risk  -> Moderate Risk
+ * < 25.0%                                -> Low Risk
+ */
+export function computeConsistentRiskTier(riskScore) {
+  if (riskScore === null || riskScore === undefined || !Number.isFinite(Number(riskScore))) {
+    return 'Unknown';
+  }
+  const score = Number(riskScore);
+  if (score >= 45.0) return 'High Risk';
+  if (score >= 25.0) return 'Moderate Risk';
+  return 'Low Risk';
+}
+
+/**
  * Fetch real previous scans for the same patient/lesion directly from Supabase
  * (excluding the current scan ID/code and stripping Grad-CAM heatmap images).
  */

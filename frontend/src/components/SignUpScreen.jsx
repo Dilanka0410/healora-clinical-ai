@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, Eye, EyeOff, AlertCircle, RefreshCw } from 'lucide-react';
-import { API_BASE_URL, LOGO_URL, SRI_LANKA_DISTRICTS } from '../data/clinicalData';
+import { LOGO_URL, SRI_LANKA_DISTRICTS } from '../data/clinicalData';
+import { sendEmailOtp } from '../lib/emailOtpService';
 
 const SIGNUP_COPY = {
   en: {
@@ -8,8 +9,8 @@ const SIGNUP_COPY = {
     title: 'Sign up to Healora PRO',
     fullName: 'Full name',
     fullNamePlaceholder: 'e.g. Nimali Perera',
-    contact: 'Email or Mobile Number',
-    contactPlaceholder: 'name@example.com or 077 123 4567',
+    contact: 'Email Address',
+    contactPlaceholder: 'name@example.com',
     district: 'District',
     role: 'Role',
     rolePatient: 'Patient',
@@ -20,20 +21,21 @@ const SIGNUP_COPY = {
     termsPrefix: 'I agree to the',
     termsLink: 'Terms & Privacy Policy',
     termsSuffix: 'and consent to zero-retention clinical triage processing.',
-    getStarted: 'Get started',
-    sendingCode: 'Sending code...',
+    getStarted: 'Send OTP',
+    sendingCode: 'Sending OTP...',
     errName: 'Please enter your full name.',
-    errContact: 'Please enter a valid email or mobile number.',
+    errContact: 'Please enter a valid email address.',
     errPassword: 'Password must be at least 8 characters with 1 capital letter and 1 digit.',
     errTerms: 'Please accept the Terms & Privacy Policy to continue.',
+    errSendOtp: 'Could not send verification email. Please check your EmailJS configuration and try again.',
   },
   si: {
     headerNote: 'විශ්වාසදායක සායනික AI චර්ම රෝග වර්ගීකරණය',
     title: 'Healora PRO වෙත ලියාපදිංචි වන්න',
     fullName: 'සම්පූර්ණ නම',
     fullNamePlaceholder: 'උදා: නිමාලි පෙරේරා',
-    contact: 'විද්‍යුත් තැපෑල හෝ දුරකථන අංකය',
-    contactPlaceholder: 'name@example.com හෝ 077 123 4567',
+    contact: 'විද්‍යුත් තැපැල් ලිපිනය',
+    contactPlaceholder: 'name@example.com',
     district: 'දිස්ත්‍රික්කය',
     role: 'භූමිකාව',
     rolePatient: 'රෝගියා (Patient)',
@@ -44,20 +46,21 @@ const SIGNUP_COPY = {
     termsPrefix: 'මම',
     termsLink: 'නියමයන් සහ පෞද්ගලිකත්ව ප්‍රතිපත්තිය',
     termsSuffix: 'පිළිගන්නා අතර දත්ත සුරැකීමකින් තොර AI පරීක්ෂාවට එකඟ වෙමි.',
-    getStarted: 'ආරම්භ කරන්න',
-    sendingCode: 'කේතය යවමින් පවතී...',
+    getStarted: 'OTP කේතය යවන්න',
+    sendingCode: 'OTP යවමින් පවතී...',
     errName: 'කරුණාකර ඔබේ සම්පූර්ණ නම ඇතුළත් කරන්න.',
-    errContact: 'කරුණාකර වලංගු විද්‍යුත් තැපෑලක් හෝ දුරකථන අංකයක් ඇතුළත් කරන්න.',
+    errContact: 'කරුණාකර වලංගු විද්‍යුත් තැපැල් ලිපිනයක් ඇතුළත් කරන්න.',
     errPassword: 'මුරපදය අවම අකුරු 8ක්, කැපිටල් අකුරක් සහ ඉලක්කමක් අඩංගු විය යුතුය.',
     errTerms: 'ඉදිරියට යාමට කරුණාකර නියමයන් සහ පෞද්ගලිකත්ව ප්‍රතිපත්තියට එකඟ වන්න.',
+    errSendOtp: 'සත්‍යාපන විද්‍යුත් තැපෑල යැවීමට නොහැකි විය. කරුණාකර නැවත උත්සාහ කරන්න.',
   },
   ta: {
     headerNote: 'நம்பகமான மருத்துவ AI தோல் வகைப்படுத்தல்',
     title: 'Healora PRO-வில் பதிவு செய்க',
     fullName: 'முழுப் பெயர்',
     fullNamePlaceholder: 'எ.கா. நிமாலி பெரேரா',
-    contact: 'மின்னஞ்சல் அல்லது கைபேசி எண்',
-    contactPlaceholder: 'name@example.com அல்லது 077 123 4567',
+    contact: 'மின்னஞ்சல் முகவரி',
+    contactPlaceholder: 'name@example.com',
     district: 'மாவட்டம்',
     role: 'பங்கு',
     rolePatient: 'நோயாளி (Patient)',
@@ -68,12 +71,13 @@ const SIGNUP_COPY = {
     termsPrefix: 'நான்',
     termsLink: 'விதிமுறைகள் மற்றும் தனியுரிமைக் கொள்கையை',
     termsSuffix: 'ஏற்கிறேன்.',
-    getStarted: 'தொடங்குங்கள்',
-    sendingCode: 'குறியீடு அனுப்பப்படுகிறது...',
+    getStarted: 'OTP அனுப்பு',
+    sendingCode: 'OTP அனுப்பப்படுகிறது...',
     errName: 'உங்கள் முழுப் பெயரை உள்ளிடவும்.',
-    errContact: 'செல்லுபடியாகும் மின்னஞ்சல் அல்லது கைபேசி எண்ணை உள்ளிடவும்.',
+    errContact: 'செல்லுபடியாகும் மின்னஞ்சல் முகவரியை உள்ளிடவும்.',
     errPassword: 'கடவுச்சொல்லில் குறைந்தது 8 எழுத்துகள், 1 பெரிய எழுத்து மற்றும் 1 எண் இருக்க வேண்டும்.',
     errTerms: 'தொடர விதிமுறைகள் மற்றும் தனியுரிமைக் கொள்கையை ஏற்கவும்.',
+    errSendOtp: 'சரிபார்ப்பு மின்னஞ்சலை அனுப்ப முடியவில்லை. மீண்டும் முயற்சிக்கவும்.',
   },
 };
 
@@ -110,7 +114,7 @@ export default function SignUpScreen({
       setError(c.errName);
       return;
     }
-    if (!cleanContact) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanContact)) {
       setError(c.errContact);
       return;
     }
@@ -127,56 +131,28 @@ export default function SignUpScreen({
 
     setSubmitting(true);
 
-    let simulated = true;
-    let demoOtp = String(Math.floor(100000 + Math.random() * 900000));
-    let usedLocalFallback = false;
-
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
-
     try {
-      const res = await fetch(`${API_BASE_URL}/send-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contact: cleanContact,
+      const { otpCode, expiresAt, email } = await sendEmailOtp(cleanContact);
+      onOtpSent?.({
+        pendingUser: {
           name: cleanName,
+          full_name: cleanName,
+          email,
+          phone: null,
           district,
           role,
-          lang,
-        }),
-        signal: controller?.signal,
+          password: cleanPassword,
+          acceptedTerms: true,
+        },
+        otpCode,
+        expiresAt,
+        email,
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        simulated = Boolean(data?.simulated);
-        demoOtp = data?.demo_otp || null;
-      } else {
-        usedLocalFallback = true;
-      }
-    } catch {
-      usedLocalFallback = true;
+    } catch (err) {
+      setError(err?.message || c.errSendOtp);
     } finally {
-      if (timeoutId) clearTimeout(timeoutId);
       setSubmitting(false);
     }
-
-    onOtpSent?.({
-      pendingUser: {
-        name: cleanName,
-        full_name: cleanName,
-        email: cleanContact,
-        phone: cleanContact.includes('@') ? null : cleanContact,
-        district,
-        role,
-        password: cleanPassword,
-        acceptedTerms: true,
-      },
-      simulated: usedLocalFallback ? true : simulated,
-      demoOtp,
-      usedLocalFallback,
-    });
   };
 
   return (

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, Sparkles, ShieldCheck } from 'lucide-react';
+import { Play, ShieldCheck } from 'lucide-react';
 import { HERO_IMG, LOGO_URL, DEMO_VIDEO_WATCH_URL } from '../data/clinicalData';
 
 const WELCOME_COPY = {
@@ -56,7 +56,6 @@ export default function WelcomeScreen({
   onGetStarted,
   onSignIn,
   onOpenVideo,
-  onDemoLogin,
 }) {
   const c = WELCOME_COPY[lang] || WELCOME_COPY.en;
 
@@ -171,7 +170,7 @@ export default function WelcomeScreen({
           </div>
         </main>
 
-        {/* Bottom Demo & Evaluator Action Pills */}
+        {/* Bottom Demo Video Pill */}
         <footer className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
           <button
             type="button"
@@ -181,17 +180,6 @@ export default function WelcomeScreen({
             <Play className="w-3.5 h-3.5 fill-rose-600 text-rose-600" />
             <span>{c.watchDemo}</span>
           </button>
-
-          {typeof onDemoLogin === 'function' && (
-            <button
-              type="button"
-              onClick={onDemoLogin}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold transition cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{c.judgeDemo}</span>
-            </button>
-          )}
         </footer>
       </div>
 

@@ -1,58 +1,59 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AlertCircle, RefreshCw, Sparkles, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, RefreshCw, CheckCircle2, Mail } from 'lucide-react';
 import { API_BASE_URL } from '../data/clinicalData';
+import { sendEmailOtp } from '../lib/emailOtpService';
 
 const VERIFY_COPY = {
   en: {
     verifyEmailTitle: 'Verify Email',
     verifyAccountTitle: 'Verify Account',
     sentPrompt: "Please enter the 6-digit verification code we've sent to:",
-    demoToastTitle: 'Simulated Verification Code (SMTP not configured):',
-    autoFillBtn: 'Auto-fill',
+    sentInboxToast: 'Verification code sent to your email inbox',
     verifyBtn: 'Verify & Continue',
     verifyingBtn: 'Verifying...',
     editContactBtn: 'Edit email address',
     editPhoneBtn: 'Edit mobile number',
     resendBtn: 'Resend code',
     resendWait: (sec) => `Resend code (${sec}s)`,
-    resentSuccess: 'A new 6-digit verification code has been sent.',
+    resentSuccess: 'Verification code sent to your email inbox',
     signOut: 'Sign out',
     errIncomplete: 'Please enter all 6 digits of your verification code.',
-    errInvalid: 'Invalid or expired verification code. Please try again.',
+    errExpired: 'Verification code has expired (5 minutes). Please tap Resend code.',
+    errInvalid: 'Invalid verification code. Please check your email inbox and try again.',
   },
   si: {
     verifyEmailTitle: 'විද්‍යුත් තැපෑල තහවුරු කරන්න',
     verifyAccountTitle: 'ගිණුම තහවුරු කරන්න',
     sentPrompt: 'අප විසින් පහත සඳහන් ලිපිනයට එවන ලද ඉලක්කම් 6ක කේතය ඇතුළත් කරන්න:',
-    demoToastTitle: 'අනුකරණ සත්‍යාපන කේතය (SMTP සකසා නොමැත):',
-    autoFillBtn: 'ස්වයංක්‍රීයව පුරවන්න',
+    sentInboxToast: 'Verification code sent to your email inbox (ඔබගේ විද්‍යුත් තැපැල් එන ලිපි පෙට්ටිය පරීක්ෂා කරන්න)',
     verifyBtn: 'තහවුරු කර ඉදිරියට යන්න',
     verifyingBtn: 'තහවුරු වෙමින්...',
     editContactBtn: 'විද්‍යුත් තැපෑල සංස්කරණය කරන්න',
     editPhoneBtn: 'දුරකථන අංකය සංස්කරණය කරන්න',
     resendBtn: 'කේතය නැවත එවන්න',
     resendWait: (sec) => `නැවත එවන්න (${sec}s)`,
-    resentSuccess: 'නව ඉලක්කම් 6ක කේතයක් එවන ලදී.',
+    resentSuccess: 'Verification code sent to your email inbox',
     signOut: 'ඉවත් වන්න',
     errIncomplete: 'කරුණාකර ඉලක්කම් 6ම ඇතුළත් කරන්න.',
-    errInvalid: 'වැරදි හෝ කල් ඉකුත් වූ කේතයකි. නැවත උත්සාහ කරන්න.',
+    errExpired: 'සත්‍යාපන කේතය කල් ඉකුත් වී ඇත (මිනිත්තු 5). කරුණාකර කේතය නැවත එවන්න.',
+    errInvalid: 'වැරදි සත්‍යාපන කේතයකි. ඔබගේ විද්‍යුත් තැපෑල පරීක්ෂා කර නැවත උත්සාහ කරන්න.',
   },
   ta: {
     verifyEmailTitle: 'மின்னஞ்சலைச் சரிபார்க்கவும்',
     verifyAccountTitle: 'கணக்கைச் சரிபார்க்கவும்',
     sentPrompt: 'நாங்கள் அனுப்பிய 6 இலக்க சரிபார்ப்புக் குறியீட்டை உள்ளிடவும்:',
-    demoToastTitle: 'மாதிரி சரிபார்ப்புக் குறியீடு (SMTP அமைக்கப்படவில்லை):',
-    autoFillBtn: 'தானாக நிரப்பு',
+    sentInboxToast: 'Verification code sent to your email inbox (உங்கள் மின்னஞ்சல் இன்பாக்ஸைச் சரிபார்க்கவும்)',
     verifyBtn: 'சரிபார்த்து தொடரவும்',
     verifyingBtn: 'சரிபார்க்கிறது...',
     editContactBtn: 'மின்னஞ்சலைத் திருத்து',
     editPhoneBtn: 'கைபேசி எண்ணைத் திருத்து',
     resendBtn: 'குறியீட்டை மீண்டும் அனுப்பு',
     resendWait: (sec) => `மீண்டும் அனுப்பு (${sec}s)`,
-    resentSuccess: 'புதிய 6 இலக்க குறியீடு அனுப்பப்பட்டது.',
+    resentSuccess: 'Verification code sent to your email inbox',
     signOut: 'வெளியேறு',
     errIncomplete: 'தயவுசெய்து 6 இலக்கங்களையும் உள்ளிடவும்.',
-    errInvalid: 'தவறான அல்லது காலாவதியான குறியீடு. மீண்டும் முயற்சிக்கவும்.',
+    errExpired: 'சரிபார்ப்புக் குறியீடு காலாவதியாகிவிட்டது (5 நிமிடங்கள்). மீண்டும் அனுப்பவும்.',
+    errInvalid: 'தவறான சரிபார்ப்புக் குறியீடு. உங்கள் மின்னஞ்சலைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.',
   },
 };
 
@@ -75,7 +76,7 @@ export default function VerifyScreen({
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
-  const [infoMsg, setInfoMsg] = useState('');
+  const [infoMsg, setInfoMsg] = useState(c.sentInboxToast);
   const inputRefs = useRef([]);
 
   useEffect(() => {
@@ -139,16 +140,6 @@ export default function VerifyScreen({
     inputRefs.current[Math.min(5, pasted.length - 1)]?.focus();
   };
 
-  const handleAutoFillDemo = () => {
-    if (!otpState?.demoOtp) return;
-    const chars = String(otpState.demoOtp).replace(/\D/g, '').slice(0, 6).split('');
-    if (chars.length === 6) {
-      setDigits(chars);
-      setError('');
-      inputRefs.current[5]?.focus();
-    }
-  };
-
   const handleVerify = async (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -162,72 +153,42 @@ export default function VerifyScreen({
       return;
     }
 
+    if (!otpState?.otpCode || !otpState?.expiresAt || Date.now() > Number(otpState.expiresAt)) {
+      setError(c.errExpired);
+      return;
+    }
+
+    if (code !== String(otpState.otpCode)) {
+      setError(c.errInvalid);
+      return;
+    }
+
     setVerifying(true);
-    let verified = false;
     let verifiedProfileId = pendingUser?.id || null;
     let verifiedProfile = null;
 
-    const profilePayload = {
-      contact,
-      otp: code,
-      full_name: pendingUser?.full_name || pendingUser?.name || '',
-      email: contact.includes('@') ? contact : pendingUser?.email || null,
-      phone: contact.includes('@') ? pendingUser?.phone || null : contact,
-      district: pendingUser?.district || 'colombo',
-      role: pendingUser?.role || 'Patient',
-      preferred_lang: lang,
-    };
-
     try {
-      if (otpState?.usedLocalFallback) {
-        verified = code === String(otpState?.demoOtp || '');
-        if (verified) {
-          try {
-            const syncRes = await fetch(`${API_BASE_URL}/auth/login`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(profilePayload),
-            });
-            if (syncRes.ok) {
-              const syncData = await syncRes.json();
-              verifiedProfileId = syncData?.id || syncData?.user?.id || verifiedProfileId;
-              verifiedProfile = syncData?.user || null;
-            }
-          } catch {
-            // Backend offline; continue with local verified user
-          }
-        }
-      } else {
-        const res = await fetch(`${API_BASE_URL}/verify-otp`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(profilePayload),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          verified = Boolean(data?.verified);
-          verifiedProfileId = data?.id || data?.profile?.id || verifiedProfileId;
-          verifiedProfile = data?.profile || null;
-        } else {
-          const errData = await res.json().catch(() => null);
-          setError(errData?.detail || c.errInvalid);
-          setVerifying(false);
-          return;
-        }
+      const syncRes = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contact,
+          full_name: pendingUser?.full_name || pendingUser?.name || '',
+          email: contact,
+          district: pendingUser?.district || 'colombo',
+          role: pendingUser?.role || 'Patient',
+          preferred_lang: lang,
+        }),
+      });
+      if (syncRes.ok) {
+        const syncData = await syncRes.json();
+        verifiedProfileId = syncData?.id || syncData?.user?.id || verifiedProfileId;
+        verifiedProfile = syncData?.user || null;
       }
     } catch {
-      // Offline / unreachable backend fallback check against local demoOtp
-      if (otpState?.demoOtp && code === String(otpState.demoOtp)) {
-        verified = true;
-      }
+      // Backend offline; continue with verified user
     } finally {
       setVerifying(false);
-    }
-
-    if (!verified) {
-      setError(c.errInvalid);
-      return;
     }
 
     onVerified?.({
@@ -244,47 +205,27 @@ export default function VerifyScreen({
     setInfoMsg('');
     setResending(true);
 
-    let simulated = true;
-    let demoOtp = String(Math.floor(100000 + Math.random() * 900000));
-    let usedLocalFallback = false;
-
     try {
-      const res = await fetch(`${API_BASE_URL}/send-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contact,
-          name: pendingUser?.name || '',
-          lang,
-        }),
+      const { otpCode, expiresAt, email } = await sendEmailOtp(contact);
+      onUpdateOtpState?.({
+        otpCode,
+        expiresAt,
+        email,
       });
-      if (res.ok) {
-        const data = await res.json();
-        simulated = Boolean(data?.simulated);
-        demoOtp = data?.demo_otp || null;
-      } else {
-        usedLocalFallback = true;
-      }
-    } catch {
-      usedLocalFallback = true;
+      setCountdown(30);
+      setDigits(['', '', '', '', '', '']);
+      setInfoMsg(c.resentSuccess);
+      inputRefs.current[0]?.focus();
+    } catch (err) {
+      setError(err?.message || c.errInvalid);
     } finally {
       setResending(false);
     }
-
-    onUpdateOtpState?.({
-      simulated: usedLocalFallback ? true : simulated,
-      demoOtp,
-      usedLocalFallback,
-    });
-    setCountdown(30);
-    setDigits(['', '', '', '', '', '']);
-    setInfoMsg(c.resentSuccess);
-    inputRefs.current[0]?.focus();
   };
 
   return (
     <div className="bg-white min-h-screen w-full px-6 py-8 flex flex-col items-center justify-between text-center text-slate-900">
-      {/* Top Bar: Language Switcher + Simulated OTP Toast */}
+      {/* Top Bar: Language Switcher + Inbox Status Banner */}
       <div className="w-full max-w-md space-y-3">
         <div className="flex justify-end">
           <div className="flex items-center gap-1 bg-slate-100 rounded-full p-1">
@@ -309,27 +250,13 @@ export default function VerifyScreen({
           </div>
         </div>
 
-        {otpState?.simulated && otpState?.demoOtp && (
+        {infoMsg && (
           <div
             role="status"
-            className="w-full px-3.5 py-2.5 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center justify-between gap-2 text-left shadow-xs"
+            className="w-full px-3.5 py-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-center gap-2 shadow-xs"
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-4 h-4 text-blue-600 flex-shrink-0" />
-              <span className="truncate">
-                {c.demoToastTitle}{' '}
-                <strong className="font-mono font-extrabold tracking-widest text-blue-700">
-                  {otpState.demoOtp}
-                </strong>
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleAutoFillDemo}
-              className="px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex-shrink-0 cursor-pointer"
-            >
-              {c.autoFillBtn}
-            </button>
+            <Mail className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+            <span>{infoMsg}</span>
           </div>
         )}
       </div>
@@ -387,7 +314,7 @@ export default function VerifyScreen({
         </div>
 
         <form onSubmit={handleVerify} className="space-y-5">
-          {/* 6-Digit OTP Input Boxes */}
+          {/* 6-Digit Manual OTP Input Boxes */}
           <div
             className="grid grid-cols-6 gap-2 sm:gap-3 max-w-xs mx-auto"
             onPaste={handlePaste}
@@ -400,6 +327,7 @@ export default function VerifyScreen({
                 }}
                 type="text"
                 inputMode="numeric"
+                autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                 maxLength={1}
                 value={digit}
                 onChange={(e) => handleDigitChange(idx, e.target.value)}

@@ -274,10 +274,10 @@ export default function App() {
     navigateTo('home');
   };
 
-  const handleOtpSent = ({ pendingUser, simulated, demoOtp, usedLocalFallback }) => {
+  const handleOtpSent = ({ pendingUser, otpCode, expiresAt, email }) => {
     pendingSignupRef.current = pendingUser;
     setPendingSignup(pendingUser);
-    setOtpState({ simulated, demoOtp, usedLocalFallback });
+    setOtpState({ otpCode, expiresAt, email });
     navigateTo('verify');
   };
 
@@ -919,40 +919,6 @@ export default function App() {
               onGetStarted={() => navigateTo('signup')}
               onSignIn={() => navigateTo('signin')}
               onOpenVideo={() => setShowVideoModal(true)}
-              onDemoLogin={async () => {
-                const fallbackDemo = {
-                  name: 'Kasun Jayawardena',
-                  role: 'Patient',
-                  district: 'colombo',
-                  email: 'judge.demo@healora.lk',
-                  isDemo: true,
-                };
-                try {
-                  const res = await fetch(`${API_BASE_URL}/auth/login`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                      contact: fallbackDemo.email,
-                      full_name: fallbackDemo.name,
-                      district: fallbackDemo.district,
-                      role: fallbackDemo.role,
-                    }),
-                  });
-                  if (res.ok) {
-                    const data = await res.json();
-                    if (data?.user) {
-                      handleAuthenticated({
-                        ...fallbackDemo,
-                        id: data.id || data.user.id || null,
-                      });
-                      return;
-                    }
-                  }
-                } catch {
-                  // Offline fallback
-                }
-                handleAuthenticated(fallbackDemo);
-              }}
             />
           )
         )}

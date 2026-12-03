@@ -14,6 +14,11 @@ export const DOCTOR_IMG = 'https://i.pinimg.com/236x/52/1d/e2/521de2127e545d5c24
 export const DEMO_VIDEO_EMBED_URL = 'https://www.youtube.com/embed/pN-PZn656C4?autoplay=1&rel=0';
 export const DEMO_VIDEO_WATCH_URL = 'https://www.youtube.com/watch?v=pN-PZn656C4';
 
+export const SKIN_TONE_DISCLAIMER = {
+  en: 'Model trained on HAM10000 (predominantly Fitzpatrick skin types I–III); prospective validation on Sri Lankan skin tones (types IV–VI) is required prior to autonomous clinical use. Decision-support only—not a standalone diagnosis.',
+  si: 'මෙම AI ආකෘතිය ප්රධාන වශයෙන් ලා පැහැති සමේ වර්ණ (Fitzpatrick I–III) දත්ත මත පුහුණු කර ඇති බැවින් ශ්රී ලාංකික සමේ වර්ණ සඳහා සායනික තහවුරු කිරීම අවශ්ය වේ. මෙය වෛද්ය තීරණ සඳහා සහායක් පමණි.',
+};
+
 export const SRI_LANKA_DISTRICTS = [
   { id: 'colombo', en: 'Colombo', si: 'කොළඹ', ta: 'கொழும்பு' },
   { id: 'gampaha', en: 'Gampaha', si: 'ගම්පහ', ta: 'கம்பஹா' },

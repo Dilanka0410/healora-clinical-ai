@@ -19,6 +19,8 @@ import time
 import secrets
 import smtplib
 import asyncio
+import threading
+from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional, List
@@ -101,6 +103,8 @@ MODEL_PATH = os.path.join(MODELS_DIR, "diagnostic_model.onnx")
 HEAD_WEIGHTS_PATH = os.path.join(MODELS_DIR, "gradcam_head_weights.npz")
 GATEKEEPER_MODEL_PATH = os.path.join(MODELS_DIR, "gatekeeper_model.onnx")
 IMAGENET_CLASSES_PATH = os.path.join(MODELS_DIR, "imagenet_classes.json")
+AUDIT_LOG_PATH = Path(__file__).resolve().parent / "audit_logs.jsonl"
+_audit_log_lock = threading.Lock()
 CLASSES = ['nv', 'mel', 'bkl', 'bcc', 'akiec', 'vasc', 'df']
 
 CLASS_INFO = {
@@ -709,6 +713,15 @@ def _parse_uuid(value: Optional[str]) -> Optional[str]:
         return None
 
 
+def _normalize_user_id(value: Optional[str]) -> Optional[str]:
+    """Return canonical UUID string if valid, otherwise preserve non-empty text user_id (e.g. demo/email)."""
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    parsed = _parse_uuid(raw)
+    return parsed if parsed else raw
+
+
 def _split_contact(
     contact: Optional[str],
     email: Optional[str] = None,
@@ -755,6 +768,7 @@ def _upsert_supabase_profile(
                 {"select": "*", "email": f"eq.{clean_email}", "limit": "1"},
             )
             if err:
+                print(f"❌ Supabase profile lookup (email) failed: {err}")
                 return None, err
             if rows:
                 existing = rows[0]
@@ -765,6 +779,7 @@ def _upsert_supabase_profile(
                 {"select": "*", "phone": f"eq.{clean_phone}", "limit": "1"},
             )
             if err:
+                print(f"❌ Supabase profile lookup (phone) failed: {err}")
                 return None, err
             if rows:
                 existing = rows[0]
@@ -797,6 +812,7 @@ def _upsert_supabase_profile(
                 update_payload,
             )
             if err:
+                print(f"❌ Supabase profile update failed (id={existing['id']}): {err}")
                 return None, err
             saved = updated_rows[0] if updated_rows else {**existing, **update_payload}
             return saved, None
@@ -815,6 +831,7 @@ def _upsert_supabase_profile(
         }
         upserted_rows, err = rest_upsert_rows("profiles", insert_payload, on_conflict="id")
         if err:
+            print(f"❌ Supabase profile insert failed: {err}")
             return None, err
         saved = upserted_rows[0] if upserted_rows else insert_payload
         return saved, None
@@ -877,7 +894,7 @@ def _persist_scan_to_supabase(
     if not supabase_connected or rest_upsert_rows is None:
         return None, original_thumb_data_url, gradcam_data_url, False, (supabase_init_error or "Supabase REST client is not initialized")
 
-    valid_user_id = _parse_uuid(user_id)
+    clean_user_id = _normalize_user_id(user_id)
     orig_url = original_thumb_data_url
     gradcam_url = gradcam_data_url
 
@@ -898,12 +915,10 @@ def _persist_scan_to_supabase(
     ]
 
     scan_uuid = str(uuid.uuid4())
-    # Only exact columns: id, user_id, scan_code, anatomical_site, duration, symptoms,
-    # original_image_url, gradcam_image_url, top_condition, confidence_score,
-    # risk_tier, abcde_flags, clinical_summary
+    # Supports backend columns (plus user_id as UUID or text string)
     row_payload = {
         "id": scan_uuid,
-        "user_id": valid_user_id,
+        "user_id": clean_user_id,
         "scan_code": str(scan_code),
         "anatomical_site": str(localization or "unknown"),
         "duration": str(duration or "Less than 1 month"),
@@ -927,6 +942,11 @@ def _persist_scan_to_supabase(
 
     try:
         inserted_rows, err = rest_upsert_rows("scans", row_payload, on_conflict="id")
+        if err and "22p02" in err.lower() and clean_user_id and _parse_uuid(clean_user_id) is None:
+            # Table user_id is still typed as UUID in DB; retry with None while logging the type mismatch
+            print(f"⚠️ Supabase scans.user_id is UUID type and rejected text user_id='{clean_user_id}'. Alter scans.user_id to TEXT to store demo/email IDs.")
+            row_payload["user_id"] = None
+            inserted_rows, err = rest_upsert_rows("scans", row_payload, on_conflict="id")
         if err and "json" in err.lower():
             # Handle if clinical_summary column is JSONB instead of TEXT
             row_payload["clinical_summary"] = {
@@ -967,6 +987,105 @@ def _get_process_rss_mb() -> Optional[float]:
         return usage_kb / 1024.0 if usage_kb > 0 else None
     except Exception:
         return None
+
+
+def _build_clinical_guidance_summary(
+    *,
+    top_diagnosis: str,
+    top_code: str,
+    confidence: float,
+    risk_level: str,
+    localization: str,
+    duration: str,
+    is_uncertain: bool,
+    symptom_escalated: bool,
+) -> str:
+    """Build a concise, zero-PII clinical guidance summary for structured audit logging."""
+    risk_lower = (risk_level or "").lower()
+    if "critical" in risk_lower or "high" in risk_lower or symptom_escalated:
+        guidance = (
+            "Urgent specialist dermatologist dermoscopy and histopathological biopsy evaluation "
+            "recommended within 7-14 days; avoid lesion manipulation or unshielded UV exposure."
+        )
+    elif "moderate" in risk_lower:
+        guidance = (
+            "Elective dermatologist dermoscopy within 30-45 days advised alongside daily SPF 50+ "
+            "photoprotection and trauma prevention."
+        )
+    elif "inconclusive" in risk_lower or is_uncertain:
+        guidance = (
+            "Model confidence is below the 45% clinical triage threshold; in-person specialist "
+            "dermoscopy recommended for definitive assessment."
+        )
+    else:
+        guidance = (
+            "Routine monthly ABCDE self-monitoring, SPF 50+ sun protection, and 6-12 month "
+            "follow-up recommended; seek prompt review if bleeding or evolution occurs."
+        )
+
+    return (
+        f"{top_diagnosis} [{top_code}] ({round(float(confidence), 2)}%) — {risk_level}; "
+        f"site={localization or 'unknown'}, duration={duration or 'Unspecified'}. {guidance}"
+    )
+
+
+def _record_prediction_audit_log(
+    *,
+    reference_id: str,
+    top_diagnosis: str,
+    top_code: str,
+    confidence: float,
+    risk_level: str,
+    class_probabilities: list,
+    is_evolving: bool,
+    is_bleeding: bool,
+    is_itchy: bool,
+    duration: str,
+    symptom_escalated: bool,
+    clinical_red_flags: list,
+    localization: str,
+    is_uncertain: bool,
+) -> dict:
+    """Append a zero-retention structured JSONL audit log and emit AUDIT_LOG: to stdout."""
+    audit_entry = {
+        "reference_id": str(reference_id),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "predicted_class": f"{top_diagnosis} ({top_code})",
+        "risk_level": str(risk_level),
+        "calibrated_probabilities": {
+            str(item.get("code", "")): float(item.get("probability", 0.0))
+            for item in (class_probabilities or [])
+        },
+        "abcde_flags": {
+            "is_evolving": bool(is_evolving),
+            "is_bleeding": bool(is_bleeding),
+            "is_itchy": bool(is_itchy),
+            "duration": str(duration or "Less than 1 month"),
+            "symptom_escalated": bool(symptom_escalated),
+            "red_flags": [str(f) for f in (clinical_red_flags or [])],
+        },
+        "clinical_guidance_summary": _build_clinical_guidance_summary(
+            top_diagnosis=top_diagnosis,
+            top_code=top_code,
+            confidence=confidence,
+            risk_level=risk_level,
+            localization=localization,
+            duration=duration,
+            is_uncertain=is_uncertain,
+            symptom_escalated=symptom_escalated,
+        ),
+    }
+
+    audit_line = json.dumps(audit_entry, ensure_ascii=False)
+    print(f"AUDIT_LOG: {audit_line}", flush=True)
+    try:
+        with _audit_log_lock:
+            with open(AUDIT_LOG_PATH, "a", encoding="utf-8") as log_file:
+                log_file.write(audit_line + "\n")
+    except Exception as audit_exc:
+        print(f"⚠️ Audit log file write skipped: {audit_exc}")
+
+    return audit_entry
 
 
 @app.post("/predict")
@@ -1139,8 +1258,10 @@ async def predict(
                 )
                 if not patch_err:
                     gradcam_image_url = gradcam_overlay
+                else:
+                    print(f"❌ Supabase Grad-CAM patch failed (scan_id={scan_id}): {patch_err}")
             except Exception as patch_exc:
-                print(f"⚠️ Supabase Grad-CAM update skipped: {patch_exc}")
+                print(f"❌ Supabase Grad-CAM update skipped: {patch_exc}")
 
         # Release large intermediate tensors/arrays before building/returning JSON response
         input_tensor = None
@@ -1151,6 +1272,24 @@ async def predict(
         overlay = None
         mean_preds = None
         gc.collect()
+
+        await asyncio.to_thread(
+            _record_prediction_audit_log,
+            reference_id=scan_code,
+            top_diagnosis=top_diagnosis,
+            top_code=top_code,
+            confidence=confidence,
+            risk_level=risk_level,
+            class_probabilities=breakdown,
+            is_evolving=is_evolving,
+            is_bleeding=is_bleeding,
+            is_itchy=is_itchy,
+            duration=duration,
+            symptom_escalated=symptom_escalated,
+            clinical_red_flags=clinical_red_flags,
+            localization=localization,
+            is_uncertain=is_uncertain,
+        )
 
         return {
             "scan_id": scan_id,
@@ -1667,6 +1806,9 @@ def _normalize_supabase_scan(row: dict) -> dict:
     abcde_flags = row.get("abcde_flags") if isinstance(row.get("abcde_flags"), list) else []
     created_raw = row.get("created_at") or ""
     date_part = str(created_raw)[:10] if created_raw else ""
+    probabilities = row.get("probabilities") if isinstance(row.get("probabilities"), list) else (symptoms.get("class_probabilities") or [])
+    gradcam_img = row.get("gradcam_image_url") or row.get("gradcam_image")
+    conf_val = row.get("confidence_score") if row.get("confidence_score") is not None else row.get("confidence")
 
     return {
         "id": row.get("id"),
@@ -1685,24 +1827,24 @@ def _normalize_supabase_scan(row: dict) -> dict:
             "isBleeding": bool(symptoms.get("isBleeding")),
             "isItchy": bool(symptoms.get("isItchy")),
         },
-        "diagnosis": row.get("top_condition") or "Skin Lesion Assessment",
-        "code": symptoms.get("code") or "nv",
-        "confidence": row.get("confidence_score") or 0,
-        "risk": row.get("risk_tier") or "Low (Benign)",
+        "diagnosis": row.get("top_condition") or row.get("predicted_class") or "Skin Lesion Assessment",
+        "code": symptoms.get("code") or (probabilities[0].get("code") if probabilities and isinstance(probabilities[0], dict) else None) or "nv",
+        "confidence": conf_val or 0,
+        "risk": row.get("risk_tier") or row.get("risk_level") or "Low (Benign)",
         "clinicalRedFlags": abcde_flags,
-        "classProbabilities": symptoms.get("class_probabilities") or [],
-        "clinicalSummary": row.get("clinical_summary"),
+        "classProbabilities": probabilities,
+        "clinicalSummary": row.get("clinical_summary") or row.get("clinical_notes"),
         "originalImageUrl": row.get("original_image_url"),
-        "gradcamImageUrl": row.get("gradcam_image_url"),
-        "imagePreview": row.get("original_image_url") or row.get("gradcam_image_url"),
-        "heatmapOverlay": row.get("gradcam_image_url"),
+        "gradcamImageUrl": gradcam_img,
+        "imagePreview": row.get("original_image_url") or gradcam_img,
+        "heatmapOverlay": gradcam_img,
     }
 
 
 @app.get("/scans/{user_id}")
 async def get_user_scans(user_id: str):
-    valid_uuid = _parse_uuid(user_id)
-    if not valid_uuid:
+    clean_user_id = _normalize_user_id(user_id)
+    if not clean_user_id:
         return {"scans": []}
     if not supabase_connected or rest_get_rows is None:
         return {"scans": []}
@@ -1712,17 +1854,17 @@ async def get_user_scans(user_id: str):
             "scans",
             {
                 "select": "*",
-                "user_id": f"eq.{valid_uuid}",
+                "user_id": f"eq.{clean_user_id}",
                 "order": "created_at.desc",
                 "limit": "50",
             },
         )
-        if err:
+        if err and "22p02" not in err.lower():
             rows, err = rest_get_rows(
                 "scans",
                 {
                     "select": "*",
-                    "user_id": f"eq.{valid_uuid}",
+                    "user_id": f"eq.{clean_user_id}",
                     "limit": "50",
                 },
             )
@@ -1734,8 +1876,8 @@ async def get_user_scans(user_id: str):
         rows = await asyncio.to_thread(_fetch_rows)
         return {"scans": [_normalize_supabase_scan(r) for r in rows]}
     except Exception as exc:
-        print(f"⚠️ Supabase get_user_scans error: {exc}")
-        raise HTTPException(status_code=500, detail="Failed to fetch scan history from Supabase.")
+        print(f"❌ Supabase get_user_scans error (user_id={clean_user_id}): {exc}")
+        raise HTTPException(status_code=500, detail=f"Failed to fetch scan history from Supabase: {exc}")
 
 
 @app.delete("/scans/{scan_id}")
@@ -1750,6 +1892,8 @@ async def delete_user_scan(scan_id: str):
             deleted_rows, err = rest_delete_rows("scans", {"id": f"eq.{valid_uuid}"})
             if not err and deleted_rows:
                 return len(deleted_rows)
+            if err:
+                print(f"❌ Supabase delete by id failed (id={valid_uuid}): {err}")
         deleted_rows, err = rest_delete_rows("scans", {"scan_code": f"eq.{scan_id}"})
         if err:
             raise RuntimeError(err)
@@ -1759,5 +1903,5 @@ async def delete_user_scan(scan_id: str):
         deleted_count = await asyncio.to_thread(_delete_row)
         return {"deleted": deleted_count > 0, "scan_id": scan_id}
     except Exception as exc:
-        print(f"⚠️ Supabase delete_user_scan error: {exc}")
-        raise HTTPException(status_code=500, detail="Failed to delete scan record from Supabase.")
+        print(f"❌ Supabase delete_user_scan error (scan_id={scan_id}): {exc}")
+        raise HTTPException(status_code=500, detail=f"Failed to delete scan record from Supabase: {exc}")

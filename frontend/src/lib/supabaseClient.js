@@ -42,7 +42,8 @@ export async function resolveActiveSupabaseUserId(fallbackUser = null) {
       // Ignore auth lookup errors when using custom session IDs
     }
   }
-  return fallbackUser?.id || null;
+  const fallbackId = fallbackUser?.id || fallbackUser?.email || null;
+  return typeof fallbackId === 'string' && fallbackId.trim() ? fallbackId.trim() : null;
 }
 
 /**
@@ -62,8 +63,9 @@ export async function saveScanToSupabase({
   }
 
   const userId = await resolveActiveSupabaseUserId(user);
-  if (!isValidUuid(userId)) {
-    return { saved: false, record: null, error: null };
+  if (!userId) {
+    console.warn('[Supabase] Skipped scans insert: no logged-in user_id or email available.');
+    return { saved: false, record: null, error: 'Missing user_id' };
   }
 
   const pred = predictionData.prediction;
@@ -106,12 +108,19 @@ export async function saveScanToSupabase({
       .single();
 
     if (error) {
+      console.error('[Supabase] Failed to insert into scans:', {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+      });
       return { saved: false, record: null, error: error.message };
     }
 
     return { saved: true, record: data, error: null };
-  } catch {
-    return { saved: false, record: null, error: null };
+  } catch (err) {
+    console.error('[Supabase] Exception inserting into scans:', err);
+    return { saved: false, record: null, error: err?.message || 'Insert failed' };
   }
 }
 
@@ -124,7 +133,7 @@ export async function fetchUserScansFromSupabase(fallbackUser = null) {
   }
 
   const userId = await resolveActiveSupabaseUserId(fallbackUser);
-  if (!isValidUuid(userId)) {
+  if (!userId) {
     return { rows: null, error: null };
   }
 
@@ -136,12 +145,51 @@ export async function fetchUserScansFromSupabase(fallbackUser = null) {
       .order('created_at', { ascending: false });
 
     if (error) {
+      console.error('[Supabase] Failed to fetch from scans:', {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+      });
       return { rows: null, error: error.message };
     }
 
     return { rows: Array.isArray(data) ? data : [], error: null };
-  } catch {
-    return { rows: null, error: null };
+  } catch (err) {
+    console.error('[Supabase] Exception fetching from scans:', err);
+    return { rows: null, error: err?.message || 'Fetch failed' };
+  }
+}
+
+/**
+ * Delete a scan record from Supabase `scans` table with structured error logging.
+ */
+export async function deleteScanFromSupabase(scanId) {
+  if (!supabase || !isValidUuid(scanId)) {
+    return { deleted: false, error: null };
+  }
+
+  try {
+    const { error } = await supabase
+      .from('scans')
+      .delete()
+      .eq('id', scanId);
+
+    if (error) {
+      console.error('[Supabase] Failed to delete from scans:', {
+        scanId,
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+      });
+      return { deleted: false, error: error.message };
+    }
+
+    return { deleted: true, error: null };
+  } catch (err) {
+    console.error('[Supabase] Exception deleting from scans:', err);
+    return { deleted: false, error: err?.message || 'Delete failed' };
   }
 }
 

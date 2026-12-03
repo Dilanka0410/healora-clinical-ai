@@ -43,6 +43,7 @@ import {
   resolveActiveSupabaseUserId,
   saveScanToSupabase,
   fetchUserScansFromSupabase,
+  deleteScanFromSupabase,
   normalizeSupabaseScanRow,
 } from './lib/supabaseClient';
 
@@ -381,7 +382,7 @@ export default function App() {
       ? { id: userIdOverride }
       : currentUserRef.current;
     const targetUserId = await resolveActiveSupabaseUserId(fallbackUser);
-    if (!isValidUuid(targetUserId)) return;
+    if (!targetUserId) return;
 
     setIsRefreshingHistory(true);
     try {
@@ -397,7 +398,10 @@ export default function App() {
 
       if (normalizedRemote === null) {
         const res = await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetUserId)}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          console.error('[Healora] Backend /scans fetch failed:', res.status, res.statusText);
+          return;
+        }
         const data = await res.json();
         const remoteScans = Array.isArray(data?.scans) ? data.scans : [];
         normalizedRemote = remoteScans.map((s) => ({
@@ -425,8 +429,8 @@ export default function App() {
         persistHistory(merged);
         return merged;
       });
-    } catch {
-      // Ignore network/RLS error; keep cached localStorage history
+    } catch (err) {
+      console.error('[Healora] Scan history sync error:', err?.message || err);
     } finally {
       setIsRefreshingHistory(false);
     }
@@ -452,32 +456,32 @@ export default function App() {
       (typeof navigator === 'undefined' || navigator.onLine)
     ) {
       if (isSupabaseConfigured && supabase && isValidUuid(targetScanId)) {
-        try {
-          await supabase.from('scans').delete().eq('id', targetScanId);
-        } catch {
-          // Ignore network/RLS error on direct Supabase delete
-        }
+        await deleteScanFromSupabase(targetScanId);
       }
       try {
-        await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetScanId)}`, {
+        const delRes = await fetch(`${API_BASE_URL}/scans/${encodeURIComponent(targetScanId)}`, {
           method: 'DELETE',
         });
-      } catch {
-        // Ignore network error on delete
+        if (!delRes.ok) {
+          console.error('[Healora] Backend /scans delete failed:', delRes.status, delRes.statusText);
+        }
+      } catch (err) {
+        console.error('[Healora] Backend /scans delete error:', err?.message || err);
       }
     }
   };
 
   useEffect(() => {
     if (!isOnline) return undefined;
-    if (currentUser?.id || isSupabaseConfigured) {
+    const activeIdentifier = currentUser?.id || currentUser?.email || null;
+    if (activeIdentifier || isSupabaseConfigured) {
       const timer = setTimeout(() => {
-        fetchSupabaseScans(currentUser?.id || null);
+        fetchSupabaseScans(activeIdentifier);
       }, 0);
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [currentUser?.id, isOnline]);
+  }, [currentUser?.id, currentUser?.email, isOnline]);
 
   const persistOfflineQueue = (items) => {
     try {
@@ -542,7 +546,8 @@ export default function App() {
         formData.append('is_itchy', String(Boolean(item.isItchy)));
         formData.append('duration', item.duration || 'Less than 1 month');
         formData.append('force_scan', String(Boolean(item.forceScan)));
-        const activeUid = item.userId || currentUserRef.current?.id;
+        const activeUid =
+          item.userId || currentUserRef.current?.id || currentUserRef.current?.email;
         if (activeUid) {
           formData.append('user_id', activeUid);
         }

@@ -17,13 +17,15 @@ ENV_PATH = Path(__file__).resolve().parent / ".env"
 load_dotenv(dotenv_path=ENV_PATH, override=True)
 
 SUPABASE_URL = (os.getenv("SUPABASE_URL") or "").strip().strip('"').strip("'").rstrip("/")
-SUPABASE_SERVICE_KEY = (os.getenv("SUPABASE_SERVICE_KEY") or "").strip().strip('"').strip("'")
+SUPABASE_SERVICE_KEY = (
+    os.getenv("SUPABASE_SERVICE_KEY") or os.getenv("SUPABASE_KEY") or ""
+).strip().strip('"').strip("'")
 
 supabase_connected = False
 supabase_init_error: Optional[str] = None
 
 if not SUPABASE_URL or not SUPABASE_SERVICE_KEY:
-    supabase_init_error = "SUPABASE_URL or SUPABASE_SERVICE_KEY is missing in environment"
+    supabase_init_error = "SUPABASE_URL or SUPABASE_SERVICE_KEY (or SUPABASE_KEY) is missing in environment"
     print(f"⚠️ Supabase REST disabled: {supabase_init_error}")
 elif not (SUPABASE_URL.startswith("https://") or SUPABASE_URL.startswith("http://")):
     supabase_init_error = "SUPABASE_URL must start with https:// (expected https://<project-ref>.supabase.co)"
@@ -87,11 +89,14 @@ def supabase_rest_request(
             with httpx.Client(timeout=timeout) as client:
                 response = client.request(method, url, headers=headers, json=payload)
             if response.status_code >= 400:
-                return None, _extract_error_message(response.status_code, response.text)
+                err_msg = _extract_error_message(response.status_code, response.text)
+                print(f"❌ [Supabase REST Error] {method} {table}: {err_msg}")
+                return None, err_msg
             if not response.content:
                 return [], None
             return response.json(), None
         except Exception as exc:
+            print(f"❌ [Supabase REST Exception] {method} {table}: {exc}")
             return None, str(exc)
 
     # Zero-dependency urllib fallback
@@ -103,8 +108,11 @@ def supabase_rest_request(
             return (json.loads(raw) if raw else []), None
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="ignore")
-        return None, _extract_error_message(exc.code, err_body)
+        err_msg = _extract_error_message(exc.code, err_body)
+        print(f"❌ [Supabase REST Error] {method} {table}: {err_msg}")
+        return None, err_msg
     except Exception as exc:
+        print(f"❌ [Supabase REST Exception] {method} {table}: {exc}")
         return None, str(exc)
 
 

@@ -38,6 +38,7 @@ import {
   LOCALIZATIONS,
   I18N,
   SYMPTOM_I18N,
+  SKIN_TONE_DISCLAIMER,
   getRiskMeta,
   getLocalizedDisease,
   createThumbnailDataUrl,
@@ -522,10 +523,11 @@ export default function ScanTab({
     const persistentThumb = await createThumbnailDataUrl(preview, 180);
 
     const resolvedScanId = data?.scan_id || null;
+    const effectiveUserId = currentUser?.id || currentUser?.email || null;
     const baseEntry = {
       id: resolvedScanId || uniqueRefId,
       scanId: resolvedScanId,
-      userId: currentUser?.id || null,
+      userId: effectiveUserId,
       refId: uniqueRefId,
       scan_code: data?.scan_code || uniqueRefId,
       date: now.toLocaleDateString('en-CA'),
@@ -582,10 +584,12 @@ export default function ScanTab({
               gradcamImageUrl: supaRes.record.gradcam_image || baseEntry.gradcamImageUrl,
               heatmapOverlay: supaRes.record.gradcam_image || baseEntry.heatmapOverlay,
             });
+          } else if (supaRes?.error) {
+            console.error('[Healora] Supabase background scan save failed:', supaRes.error);
           }
         })
-        .catch(() => {
-          // Silently ignore Supabase errors; localStorage already holds the record
+        .catch((err) => {
+          console.error('[Healora] Supabase background scan save exception:', err?.message || err);
         });
     }
   };
@@ -631,8 +635,9 @@ export default function ScanTab({
     formData.append('is_itchy', String(isItchy));
     formData.append('duration', duration);
     formData.append('force_scan', String(forceScan));
-    if (currentUser?.id) {
-      formData.append('user_id', currentUser.id);
+    const activeUserId = currentUser?.id || currentUser?.email || null;
+    if (activeUserId) {
+      formData.append('user_id', activeUserId);
     }
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -1634,9 +1639,19 @@ export default function ScanTab({
                 </div>
               )}
 
-              <p className="text-[10px] text-slate-400 pt-2 border-t border-slate-100 leading-normal">
-                {t.disclaimer}
-              </p>
+              <div className="pt-2.5 border-t border-slate-100 space-y-1.5">
+                <p className="text-[10px] text-slate-400 leading-normal">
+                  {t.disclaimer}
+                </p>
+                <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-1">
+                  <p className="text-[10px] text-slate-700 leading-relaxed font-medium">
+                    {SKIN_TONE_DISCLAIMER.en}
+                  </p>
+                  <p className="text-[10px] text-slate-700 leading-relaxed font-medium" lang="si">
+                    {SKIN_TONE_DISCLAIMER.si}
+                  </p>
+                </div>
+              </div>
             </div>
 
             {/* District Dermatology Clinic Finder */}

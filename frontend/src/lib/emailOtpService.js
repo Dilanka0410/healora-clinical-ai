@@ -2,9 +2,13 @@ import emailjs from '@emailjs/browser';
 
 export const OTP_EXPIRY_MS = 5 * 60 * 1000;
 
-const EMAILJS_SERVICE_ID = (import.meta.env.VITE_EMAILJS_SERVICE_ID || '').trim();
-const EMAILJS_TEMPLATE_ID = (import.meta.env.VITE_EMAILJS_TEMPLATE_ID || '').trim();
-const EMAILJS_PUBLIC_KEY = (import.meta.env.VITE_EMAILJS_PUBLIC_KEY || '').trim();
+function readEnv(value) {
+  return (value || '').trim().replace(/^['"]|['"]$/g, '');
+}
+
+const EMAILJS_SERVICE_ID = readEnv(import.meta.env.VITE_EMAILJS_SERVICE_ID);
+const EMAILJS_TEMPLATE_ID = readEnv(import.meta.env.VITE_EMAILJS_TEMPLATE_ID);
+const EMAILJS_PUBLIC_KEY = readEnv(import.meta.env.VITE_EMAILJS_PUBLIC_KEY);
 
 export function isEmailJsConfigured() {
   return Boolean(EMAILJS_SERVICE_ID && EMAILJS_TEMPLATE_ID && EMAILJS_PUBLIC_KEY);
@@ -25,6 +29,11 @@ export async function sendEmailOtp(email) {
   }
 
   if (!isEmailJsConfigured()) {
+    console.error('[EmailJS OTP Config Error]', {
+      hasServiceId: Boolean(EMAILJS_SERVICE_ID),
+      hasTemplateId: Boolean(EMAILJS_TEMPLATE_ID),
+      hasPublicKey: Boolean(EMAILJS_PUBLIC_KEY),
+    });
     throw new Error(
       'Email OTP service is not configured. Please set VITE_EMAILJS_SERVICE_ID, VITE_EMAILJS_TEMPLATE_ID, and VITE_EMAILJS_PUBLIC_KEY.'
     );
@@ -33,15 +42,36 @@ export async function sendEmailOtp(email) {
   const generatedOtp = generateOtpCode();
   const expiresAt = Date.now() + OTP_EXPIRY_MS;
 
-  await emailjs.send(
-    EMAILJS_SERVICE_ID,
-    EMAILJS_TEMPLATE_ID,
-    {
-      to_email: cleanEmail,
-      otp_code: generatedOtp,
-    },
-    EMAILJS_PUBLIC_KEY
-  );
+  try {
+    await emailjs.send(
+      EMAILJS_SERVICE_ID,
+      EMAILJS_TEMPLATE_ID,
+      {
+        to_email: cleanEmail,
+        email: cleanEmail,
+        user_email: cleanEmail,
+        to_name: cleanEmail.split('@')[0],
+        otp_code: generatedOtp,
+        passcode: generatedOtp,
+        otp: generatedOtp,
+        code: generatedOtp,
+        time: '5 minutes',
+      },
+      { publicKey: EMAILJS_PUBLIC_KEY }
+    );
+  } catch (err) {
+    const detail = err?.text || err?.message || (typeof err === 'string' ? err : 'EmailJS request failed');
+    const status = err?.status ? ` (HTTP ${err.status})` : '';
+    console.error('[EmailJS OTP Error]', {
+      status: err?.status ?? null,
+      text: err?.text ?? null,
+      serviceId: EMAILJS_SERVICE_ID,
+      templateId: EMAILJS_TEMPLATE_ID,
+      recipient: cleanEmail,
+      error: err,
+    });
+    throw new Error(`Unable to send verification email${status}: ${detail}`);
+  }
 
   return {
     email: cleanEmail,

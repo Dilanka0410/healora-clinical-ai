@@ -233,47 +233,76 @@ OOD_REJECTION_DETAIL = (
     "Rejected: Image does not appear to be a valid close-up human skin lesion "
     "(detected non-skin or botanical/background artefacts)."
 )
-GATEKEEPER_SKIN_PROB_THRESHOLD = 0.85
-SKIN_CHROMATICITY_MIN_RATIO = 0.50
+GATEKEEPER_OOD_CONFIDENCE_THRESHOLD = 0.45
+SKIN_CHROMATICITY_MIN_RATIO = 0.25
 GREEN_FOLIAGE_MAX_RATIO = 0.15
 
-# Labels in ImageNet-1000 that can legitimately resemble circular dermoscopy vignettes or skin/wound context
-DERM_ADJACENT_IMAGENET_LABELS = {
-    "band_aid",
-    "loupe",
-    "nipple",
-    "puck",
-    "petri_dish",
-    "lens_cap",
-    "spotlight",
+# Texture-ambiguous animal/parasite classes that can resemble dermoscopic lesion patterns
+AMBIGUOUS_DERM_TEXTURE_CLASSES = {
+    "tick",
+    "nematode",
+    "flatworm",
+    "brain_coral",
+    "sea_anemone",
+    "jellyfish",
 }
 
-STRICT_OOD_BLOCKLIST = {
+NON_MEDICAL_OBJECT_PLANT_BLOCKLIST = {
+    # Documents, screens & electronics
     "web_site", "book_jacket", "comic_book", "crossword_puzzle",
     "menu", "envelope", "monitor", "screen", "laptop",
-    "desktop_computer", "cellular_telephone", "keyboard",
-    "car_wheel", "sports_car", "street_sign", "scoreboard",
+    "desktop_computer", "cellular_telephone", "keyboard", "computer_keyboard",
+    "television", "ipod", "mouse", "printer", "notebook", "binder", "library",
+    # Vehicles & street signs
+    "car_wheel", "sports_car", "street_sign", "scoreboard", "traffic_light",
+    "bicycle-built-for-two", "mountain_bike", "motor_scooter", "minivan",
+    "pickup", "school_bus", "cab", "limousine", "convertible", "jeep",
+    "airliner", "warplane", "container_ship", "speedboat",
+    "steam_locomotive", "bullet_train",
+    # Botanical, foliage, flowers, fruits, vegetables & fungi
+    "daisy", "rapeseed", "yellow_lady's_slipper", "corn", "acorn", "hip",
+    "buckeye", "hay", "greenhouse", "pot", "vase", "lawn_mower",
+    "mushroom", "agaric", "bolete", "coral_fungus", "earthstar",
+    "gyromitra", "stinkhorn", "hen-of-the-woods",
+    "granny_smith", "strawberry", "orange", "lemon", "fig", "pineapple",
+    "banana", "jackfruit", "custard_apple", "pomegranate",
+    "head_cabbage", "broccoli", "cauliflower", "zucchini",
+    "spaghetti_squash", "acorn_squash", "butternut_squash", "cucumber",
+    "artichoke", "bell_pepper", "cardoon",
+    # Everyday household objects, furniture, buildings, food & sports items
+    "desk", "dining_table", "park_bench", "sofa", "studio_couch", "wardrobe",
+    "bookcase", "refrigerator", "microwave", "toaster", "espresso_maker",
+    "coffee_mug", "teapot", "water_bottle", "wine_bottle", "pop_bottle",
+    "beer_bottle", "beer_glass", "cup", "plate", "pizza", "cheeseburger",
+    "hotdog", "french_loaf", "bagel", "pretzel", "ice_cream", "burrito",
+    "potpie", "church", "mosque", "castle", "palace", "monastery", "barn",
+    "suspension_bridge", "fountain", "acoustic_guitar", "electric_guitar",
+    "grand_piano", "violin", "drum", "running_shoe", "sandal", "cowboy_boot",
+    "cowboy_hat", "sombrero", "backpack", "purse", "umbrella",
+    "sunglasses", "sunglass", "digital_clock", "wall_clock", "analog_clock",
+    "digital_watch", "soccer_ball", "basketball", "tennis_ball", "baseball",
+    "rugby_ball", "volleyball", "golf_ball",
 }
-_expanded_ood_blocklist: Optional[set[str]] = None
+_ood_blocklist_cache: Optional[set[str]] = None
 
 
-def _get_expanded_ood_blocklist() -> set[str]:
-    """Build full ImageNet OOD blocklist (plants, foliage, animals, foods, landscapes, and everyday objects)."""
-    global _expanded_ood_blocklist
-    if _expanded_ood_blocklist is not None:
-        return _expanded_ood_blocklist
+def _get_ood_blocklist() -> set[str]:
+    """Return explicit non-medical object, plant, and animal ImageNet classes."""
+    global _ood_blocklist_cache
+    if _ood_blocklist_cache is not None:
+        return _ood_blocklist_cache
 
+    blocklist = set(NON_MEDICAL_OBJECT_PLANT_BLOCKLIST)
     classes = _load_imagenet_classes()
-    if not classes:
-        _expanded_ood_blocklist = set(STRICT_OOD_BLOCKLIST)
-        return _expanded_ood_blocklist
+    if classes:
+        # ImageNet-1000 indices 0..397 are animals (fish, birds, reptiles, insects, mammals)
+        for label in classes[:398]:
+            norm = str(label).strip().lower()
+            if norm and norm not in AMBIGUOUS_DERM_TEXTURE_CLASSES:
+                blocklist.add(norm)
 
-    _expanded_ood_blocklist = {
-        str(label).strip().lower()
-        for label in classes
-        if str(label).strip().lower() not in DERM_ADJACENT_IMAGENET_LABELS
-    } | set(STRICT_OOD_BLOCKLIST)
-    return _expanded_ood_blocklist
+    _ood_blocklist_cache = blocklist
+    return _ood_blocklist_cache
 
 
 def compute_green_foliage_ratio(original_bgr_img: np.ndarray) -> float:
@@ -320,7 +349,7 @@ def compute_skin_ratio(img_rgb: np.ndarray) -> float:
 
 
 def validate_skin_stage1_chromaticity(img_rgb: np.ndarray) -> float:
-    """Stage 1: Broad Fitzpatrick I-VI + pigmented lesion chromaticity check (>= 50%)."""
+    """Stage 1: Broad Fitzpatrick I-VI + pigmented lesion chromaticity check (>= 25%)."""
     skin_ratio = compute_skin_ratio(img_rgb)
     if skin_ratio < SKIN_CHROMATICITY_MIN_RATIO:
         raise HTTPException(status_code=400, detail=OOD_REJECTION_DETAIL)
@@ -386,12 +415,9 @@ def validate_skin_stage3_semantic_ood(img_rgb: np.ndarray) -> None:
         del local_gatekeeper, img_resized, x, preds
         gc.collect()
 
-    # Non-OOD human skin confidence proxy (1 - top1 OOD probability); reject if < 0.85 (i.e. OOD > 0.15)
-    skin_prob = 1.0 - confidence
-    ood_blocklist = _get_expanded_ood_blocklist()
-    if (label in ood_blocklist and skin_prob < GATEKEEPER_SKIN_PROB_THRESHOLD) or (
-        confidence > 0.65 and label not in DERM_ADJACENT_IMAGENET_LABELS
-    ):
+    # Reject only when top-1 prediction explicitly matches a non-medical object/plant/animal with > 0.45 confidence
+    ood_blocklist = _get_ood_blocklist()
+    if label in ood_blocklist and confidence > GATEKEEPER_OOD_CONFIDENCE_THRESHOLD:
         raise HTTPException(status_code=400, detail=OOD_REJECTION_DETAIL)
 
 

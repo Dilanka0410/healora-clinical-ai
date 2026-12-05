@@ -69,6 +69,7 @@ const SCAN_UI = {
       '2. Bright natural light (no flash glare)',
       '3. Center the spot in frame',
     ],
+    framingGuidance: 'Capture or crop a close-up photo focused strictly on the skin lesion only. Avoid including eyes, hair, background objects, or non-skin items.',
     gradcamTitle: 'Grad-CAM Attention Map',
     viewHeatmap: 'Heatmap',
     viewOriginal: 'Original',
@@ -112,6 +113,7 @@ const SCAN_UI = {
       '2. හොඳ ස්වභාවික ආලෝකය (Flash නොමැතිව)',
       '3. ලපය රාමුව මැද තබන්න',
     ],
+    framingGuidance: 'සමේ ලපය (lesion) පමණක් පැහැදිලිව පෙනෙන සමීප ඡායාරූපයක් ගන්න හෝ crop කරන්න. ඇස්, හිසකෙස්, පසුබිම් වස්තූන් හෝ සමට අදාළ නොවන දේ ඇතුළත් නොකරන්න.',
     gradcamTitle: 'Grad-CAM අවධානම් සිතියම',
     viewHeatmap: 'සිතියම',
     viewOriginal: 'මුල් රූපය',
@@ -155,6 +157,7 @@ const SCAN_UI = {
       '2. பிரகாசமான இயற்கை வெளிச்சம் (ஃப்ளாஷ் வேண்டாம்)',
       '3. புள்ளியை சட்டத்தின் மையத்தில் வைக்கவும்',
     ],
+    framingGuidance: 'தோல் புள்ளி (lesion) மீது மட்டுமே கவனமாக நெருக்கமான புகைப்படம் எடுக்கவும் அல்லது crop செய்யவும். கண்கள், முடி, பின்னணி பொருள்கள் அல்லது தோல் அல்லாதவற்றைத் தவிர்க்கவும்.',
     gradcamTitle: 'Grad-CAM கவன வரைபடம்',
     viewHeatmap: 'வெப்ப வரைபடம்',
     viewOriginal: 'அசல் படம்',
@@ -861,6 +864,16 @@ export default function ScanTab({
   };
 
   const riskMeta = result ? getRiskMeta(result.prediction.risk_level, lang) : null;
+  const isGeneralDermatitis = Boolean(
+    result?.prediction &&
+      (/general dermatitis/i.test(result.prediction.risk_level || '') ||
+        result.clinical_message ||
+        result.prediction.clinical_message)
+  );
+  const generalDermatitisMessage =
+    result?.clinical_message ||
+    result?.prediction?.clinical_message ||
+    'Unrecognized Skin Condition (Possible Inflammatory Rash / Dermatitis): This presentation falls outside the 7-class pigmented lesion model scope. No high-risk malignancy signature confirmed; recommend routine General OPD evaluation.';
 
   return (
     <div className="px-4 py-4 md:px-0 md:py-0 space-y-6">
@@ -1045,6 +1058,15 @@ export default function ScanTab({
                   )}
                 </span>
               ))}
+            </div>
+
+            {/* Close-Up Framing Guidance Banner */}
+            <div
+              role="note"
+              className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-200 flex items-start gap-2 text-[11px] text-amber-950"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 flex-shrink-0 mt-0.5" />
+              <p className="leading-snug font-semibold">{sUi.framingGuidance}</p>
             </div>
 
             {/* Preview Dropzone */}
@@ -1431,19 +1453,41 @@ export default function ScanTab({
               </div>
             )}
 
-            {/* 65% Clinical Safety Notice */}
-            {result.prediction.is_uncertain && (
-              <div className="p-3.5 bg-amber-100 border-2 border-amber-400 rounded-2xl flex items-start gap-2.5 text-amber-950 text-xs">
-                <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-extrabold uppercase text-[11px]">
-                    {sUi.safetyTitle}
-                  </p>
-                  <p className="font-medium leading-relaxed">
-                    {sUi.safetyBody(result.prediction.confidence)}
+            {/* General Rash / Out-of-Scope Dermatitis Banner OR 45% Clinical Safety Notice */}
+            {isGeneralDermatitis ? (
+              <div
+                role="status"
+                className="p-3.5 bg-amber-50 border-2 border-amber-300 rounded-2xl flex items-start gap-2.5 text-amber-950 text-xs"
+              >
+                <Info className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-extrabold text-[11px]">
+                      {riskMeta.label[lang]}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-bold text-[10px]">
+                      {result.prediction.risk_level}
+                    </span>
+                  </div>
+                  <p className="font-medium leading-relaxed text-slate-800">
+                    {generalDermatitisMessage}
                   </p>
                 </div>
               </div>
+            ) : (
+              result.prediction.is_uncertain && (
+                <div className="p-3.5 bg-amber-100 border-2 border-amber-400 rounded-2xl flex items-start gap-2.5 text-amber-950 text-xs">
+                  <AlertTriangle className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-extrabold uppercase text-[11px]">
+                      {sUi.safetyTitle}
+                    </p>
+                    <p className="font-medium leading-relaxed">
+                      {sUi.safetyBody(result.prediction.confidence)}
+                    </p>
+                  </div>
+                </div>
+              )
             )}
 
             {/* Primary Classification + Confidence Ring */}
@@ -1874,6 +1918,15 @@ export default function ScanTab({
               >
                 <X className="w-5 h-5" />
               </button>
+            </div>
+
+            {/* Close-Up Framing Guidance Banner */}
+            <div
+              role="note"
+              className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2 text-[11px] text-amber-950"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-700 flex-shrink-0 mt-0.5" />
+              <p className="leading-snug font-semibold">{sUi.framingGuidance}</p>
             </div>
 
             <div className="relative rounded-2xl overflow-hidden bg-black aspect-square flex items-center justify-center">

@@ -196,6 +196,14 @@ export async function generateClinicalReferralPdf({
   );
   doc.setFontSize(9);
   doc.text(`Risk Stratification Tier: ${riskStr}`, margin + 3.5, y + 18.5);
+  const clinicalMsg = result.clinical_message || result.prediction.clinical_message || '';
+  if (clinicalMsg) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.2);
+    doc.setTextColor(120, 53, 15);
+    const wrappedMsg = doc.splitTextToSize(clinicalMsg, contentW - 7);
+    doc.text(wrappedMsg.slice(0, 2), margin + 3.5, y + 22.3);
+  }
   doc.setTextColor(30, 41, 59);
   doc.text(`Model Confidence Score: ${result.prediction.confidence}%`, pageW - margin - 3.5, y + 13, {
     align: 'right',

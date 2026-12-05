@@ -403,6 +403,49 @@ export function getRiskMeta(risk = '', lang = 'en') {
     };
   }
 
+  if (/general dermatitis|general rash/i.test(risk)) {
+    return {
+      shortLabel: {
+        en: 'Inconclusive / General Rash — Routine OPD Review',
+        si: 'අවිනිශ්චිත / සාමාන්‍ය සමේ කැසීම — සාමාන්‍ය OPD පරීක්ෂාව',
+        ta: 'முடிவற்றது / சாதாரண தோல் அழற்சி — வழக்கமான OPD பரிசோதனை',
+      }[lang] || 'Inconclusive / General Rash — Routine OPD Review',
+      badge: 'bg-amber-50 text-amber-900 border-amber-300',
+      fill: 'from-amber-400 to-slate-400',
+      ring: 'stroke-amber-500',
+      containerClass: 'border-amber-300 bg-amber-50/30 shadow-lg shadow-amber-900/5',
+      impressionClass: 'bg-amber-50 border-amber-300 text-amber-950',
+      label: {
+        en: 'Inconclusive / General Rash — Routine OPD Review',
+        si: 'අවිනිශ්චිත / සාමාන්‍ය සමේ කැසීම — සාමාන්‍ය OPD පරීක්ෂාව',
+        ta: 'முடிவற்றது / சாதாரண தோல் அழற்சி — வழக்கமான OPD பரிசோதனை',
+      },
+      icon: React.createElement(Info, { className: 'w-4 h-4 text-amber-700' }),
+      impression: {
+        en: 'Unrecognized Skin Condition (Possible Inflammatory Rash / Dermatitis): This presentation falls outside the 7-class pigmented lesion model scope. No high-risk malignancy signature confirmed; recommend routine General OPD evaluation.',
+        si: 'හඳුනා නොගත් සමේ තත්ත්වයක් (සාමාන්‍ය ආසාදන හෝ Dermatitis විය හැක): මෙය වර්ණක සමේ ගැටිති 7-පන්ති AI ආකෘතියේ සීමාවෙන් බැහැරය. අධි අවදානම් පිළිකා ලක්ෂණ තහවුරු වී නොමැත; සාමාන්‍ය බාහිර රෝගී අංශයේ (General OPD) වෛද්‍ය පරීක්ෂාවක් නිර්දේශ කෙරේ.',
+        ta: 'அடையாளம் காணப்படாத தோல் நிலை (அழற்சி / Dermatitis ஆக இருக்கலாம்): இது 7-வகை நிறமி புள்ளி AI மாதிரியின் எல்லைக்கு அப்பாற்பட்டது. அதிக அபாய புற்றுநோய் அறிகுறி உறுதிப்படுத்தப்படவில்லை; வழக்கமான பொது OPD மருத்துவ மதிப்பீடு பரிந்துரைக்கப்படுகிறது.',
+      }[lang],
+      advice: {
+        en: [
+          'Routine General OPD Evaluation: Visit a primary care physician or General OPD clinic for clinical inspection (e.g., eczema, fungal infection, or contact dermatitis care).',
+          'No High-Risk Cancer Signature Confirmed: Out-of-scope rash/inflammation patterns caused high model uncertainty rather than a confirmed malignant pigmented lesion.',
+          'Gentle Skin Protection: Keep the affected area clean and dry, avoid harsh soaps or unprescribed topical creams, and seek care if irritation spreads or worsens.',
+        ],
+        si: [
+          'සාමාන්‍ය OPD පරීක්ෂාව: සමේ කැසීම, දද හෝ දිලීර ආසාදන පරීක්ෂාව සඳහා සාමාන්‍ය බාහිර රෝගී අංශයේ (General OPD) වෛද්‍යවරයෙකු හමුවන්න.',
+          'පිළිකා අවදානමක් තහවුරු වී නැත: මෙම ප්‍රතිඵලය පෙන්වන්නේ AI ආකෘතියට අයත් නොවන සාමාන්‍ය සමේ ආසාදන/කැසීම් තත්ත්වයක් විය හැකි බවයි.',
+          'මෘදු සම ආරක්ෂාව: ප්‍රදේශය පිරිසිදුව හා වියළිව තබාගන්න; වෛද්‍ය උපදෙස් නොමැතිව විවිධ ආලේපන ගැල්වීමෙන් වළකින්න.',
+        ],
+        ta: [
+          'வழக்கமான பொது OPD பரிசோதனை: அரிக்கும் தோலழற்சி அல்லது பூஞ்சை தொற்று போன்ற நிலைகளை மதிப்பிட பொது OPD மருத்துவரை அணுகவும்.',
+          'அதிக அபாய புற்றுநோய் அறிகுறி இல்லை: இது நிறமி புள்ளி AI மாதிரியின் எல்லைக்கு அப்பாற்பட்ட பொது தோல் அழற்சி நிலையைக் குறிக்கிறது.',
+          'மென்மையான தோல் பராமரிப்பு: பாதிக்கப்பட்ட பகுதியை சுத்தமாகவும் உலர்ந்ததாகவும் வைத்திருங்கள்; மருத்துவர் பரிந்துரையின்றி களிம்புகளைப் பூசாதீர்கள்.',
+        ],
+      }[lang],
+    };
+  }
+
   if (risk.includes('Inconclusive')) {
     return {
       shortLabel: { en: 'Inconclusive', si: 'අවිනිශ්චිත', ta: 'முடிவற்றது' }[lang] || 'Inconclusive',
@@ -481,6 +524,14 @@ export function getRiskMeta(risk = '', lang = 'en') {
 
 export function getLocalizedDisease(code, defaultName, lang = 'en') {
   if (lang === 'en') return defaultName;
+  if (code === 'unc' && /dermatitis|rash|unrecognized/i.test(defaultName || '')) {
+    if (lang === 'si') {
+      return 'හඳුනා නොගත් සමේ තත්ත්වය (සාමාන්‍ය සමේ කැසීම / Dermatitis)';
+    }
+    if (lang === 'ta') {
+      return 'அடையாளம் காணப்படாத தோல் நிலை (சாதாரண தோல் அழற்சி / Dermatitis)';
+    }
+  }
   const diseaseMap = {
     si: {
       mel: 'මෙලනෝමා (Melanoma - පිළිකාමය)',

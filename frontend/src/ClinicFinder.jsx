@@ -585,7 +585,9 @@ export default function ClinicFinder({ lang = 'en', riskLevel = '', initialDistr
     SRI_LANKA_DERM_CLINICS.find((entry) => entry.id === selectedDistrictId) ||
     SRI_LANKA_DERM_CLINICS[0];
 
-  const isPriorityRisk = /Moderate|High|Critical|Inconclusive/i.test(riskLevel || '');
+  const isGeneralDermatitis = /General Dermatitis|General Rash/i.test(riskLevel || '');
+  const isPriorityRisk =
+    !isGeneralDermatitis && /Moderate|High|Critical|Inconclusive/i.test(riskLevel || '');
 
   return (
     <div

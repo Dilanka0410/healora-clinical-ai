@@ -116,6 +116,7 @@ const CHAT_I18N = {
 function formatScanContext(scanResult) {
   if (!scanResult || !scanResult.prediction) return '';
   const { prediction, class_probabilities } = scanResult;
+  const clinicalMessage = prediction.clinical_message || scanResult.clinical_message || '';
   const topDiffs = Array.isArray(class_probabilities)
     ? class_probabilities
         .slice(0, 3)
@@ -128,6 +129,7 @@ function formatScanContext(scanResult) {
     `Risk Level: ${prediction.risk_level}`,
     `Confidence: ${prediction.confidence}%`,
     `Inconclusive: ${prediction.is_inconclusive ? 'Yes' : 'No'}`,
+    clinicalMessage ? `Clinical Guidance Note: ${clinicalMessage}` : '',
     topDiffs ? `Top Differential Probabilities: ${topDiffs}` : ''
   ]
     .filter(Boolean)

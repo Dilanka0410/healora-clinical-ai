@@ -229,12 +229,67 @@ except Exception as e:
 
 
 # ----------------- Helper Functions & Guardrails -----------------
+OOD_REJECTION_DETAIL = (
+    "Rejected: Image does not appear to be a valid close-up human skin lesion "
+    "(detected non-skin or botanical/background artefacts)."
+)
+GATEKEEPER_SKIN_PROB_THRESHOLD = 0.85
+SKIN_CHROMATICITY_MIN_RATIO = 0.50
+GREEN_FOLIAGE_MAX_RATIO = 0.15
+
+# Labels in ImageNet-1000 that can legitimately resemble circular dermoscopy vignettes or skin/wound context
+DERM_ADJACENT_IMAGENET_LABELS = {
+    "band_aid",
+    "loupe",
+    "nipple",
+    "puck",
+    "petri_dish",
+    "lens_cap",
+    "spotlight",
+}
+
 STRICT_OOD_BLOCKLIST = {
     "web_site", "book_jacket", "comic_book", "crossword_puzzle",
     "menu", "envelope", "monitor", "screen", "laptop",
     "desktop_computer", "cellular_telephone", "keyboard",
     "car_wheel", "sports_car", "street_sign", "scoreboard",
 }
+_expanded_ood_blocklist: Optional[set[str]] = None
+
+
+def _get_expanded_ood_blocklist() -> set[str]:
+    """Build full ImageNet OOD blocklist (plants, foliage, animals, foods, landscapes, and everyday objects)."""
+    global _expanded_ood_blocklist
+    if _expanded_ood_blocklist is not None:
+        return _expanded_ood_blocklist
+
+    classes = _load_imagenet_classes()
+    if not classes:
+        _expanded_ood_blocklist = set(STRICT_OOD_BLOCKLIST)
+        return _expanded_ood_blocklist
+
+    _expanded_ood_blocklist = {
+        str(label).strip().lower()
+        for label in classes
+        if str(label).strip().lower() not in DERM_ADJACENT_IMAGENET_LABELS
+    } | set(STRICT_OOD_BLOCKLIST)
+    return _expanded_ood_blocklist
+
+
+def compute_green_foliage_ratio(original_bgr_img: np.ndarray) -> float:
+    """Detect green botanical/foliage regions in HSV color space."""
+    hsv = cv2.cvtColor(original_bgr_img, cv2.COLOR_BGR2HSV)
+    green_mask = cv2.inRange(hsv, (35, 40, 40), (85, 255, 255))
+    return float(np.sum(green_mask > 0)) / float(original_bgr_img.shape[0] * original_bgr_img.shape[1])
+
+
+def validate_skin_stage0_foliage(img_rgb: np.ndarray) -> float:
+    """Stage 0: Reject foliage/plant images when green HSV pixel ratio exceeds 15%."""
+    original_bgr_img = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
+    green_ratio = compute_green_foliage_ratio(original_bgr_img)
+    if green_ratio > GREEN_FOLIAGE_MAX_RATIO:
+        raise HTTPException(status_code=400, detail=OOD_REJECTION_DETAIL)
+    return green_ratio
 
 
 def compute_skin_ratio(img_rgb: np.ndarray) -> float:
@@ -265,13 +320,10 @@ def compute_skin_ratio(img_rgb: np.ndarray) -> float:
 
 
 def validate_skin_stage1_chromaticity(img_rgb: np.ndarray) -> float:
-    """Stage 1: Broad Fitzpatrick I-VI + pigmented lesion chromaticity check (>= 15%)."""
+    """Stage 1: Broad Fitzpatrick I-VI + pigmented lesion chromaticity check (>= 50%)."""
     skin_ratio = compute_skin_ratio(img_rgb)
-    if skin_ratio < 0.15:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid Image: Insufficient human skin or pigmented lesion region detected. Please upload a close-up photograph of the skin lesion.",
-        )
+    if skin_ratio < SKIN_CHROMATICITY_MIN_RATIO:
+        raise HTTPException(status_code=400, detail=OOD_REJECTION_DETAIL)
     return skin_ratio
 
 
@@ -334,11 +386,13 @@ def validate_skin_stage3_semantic_ood(img_rgb: np.ndarray) -> None:
         del local_gatekeeper, img_resized, x, preds
         gc.collect()
 
-    if confidence > 0.65 and label in STRICT_OOD_BLOCKLIST:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid Image: Non-dermatological object detected ({label.replace('_', ' ')}). Please upload a valid skin lesion image.",
-        )
+    # Non-OOD human skin confidence proxy (1 - top1 OOD probability); reject if < 0.85 (i.e. OOD > 0.15)
+    skin_prob = 1.0 - confidence
+    ood_blocklist = _get_expanded_ood_blocklist()
+    if (label in ood_blocklist and skin_prob < GATEKEEPER_SKIN_PROB_THRESHOLD) or (
+        confidence > 0.65 and label not in DERM_ADJACENT_IMAGENET_LABELS
+    ):
+        raise HTTPException(status_code=400, detail=OOD_REJECTION_DETAIL)
 
 
 def validate_clinical_image_quality(img_np: np.ndarray) -> None:
@@ -472,6 +526,15 @@ CLASS_PRIOR_WEIGHTS = {
 }
 MALIGNANT_CODES = ('mel', 'bcc', 'akiec')
 MALIGNANCY_OVERRIDE_THRESHOLD = 0.45
+UNCERTAINTY_MAX_PROB_THRESHOLD = 0.65
+UNCERTAINTY_ENTROPY_THRESHOLD = 1.25
+GENERAL_DERMATITIS_RISK_LEVEL = "INCONCLUSIVE / GENERAL DERMATITIS"
+GENERAL_DERMATITIS_DIAGNOSIS = "Unrecognized Skin Condition (Possible Inflammatory Rash / Dermatitis)"
+GENERAL_DERMATITIS_MESSAGE = (
+    "Unrecognized Skin Condition (Possible Inflammatory Rash / Dermatitis): "
+    "This presentation falls outside the 7-class pigmented lesion model scope. "
+    "No high-risk malignancy signature confirmed; recommend routine General OPD evaluation."
+)
 
 
 def calibrate_class_prior_probabilities(probs: np.ndarray) -> np.ndarray:
@@ -1002,7 +1065,13 @@ def _build_clinical_guidance_summary(
 ) -> str:
     """Build a concise, zero-PII clinical guidance summary for structured audit logging."""
     risk_lower = (risk_level or "").lower()
-    if "critical" in risk_lower or "high" in risk_lower or symptom_escalated:
+    if "general dermatitis" in risk_lower or "inconclusive" in risk_lower:
+        guidance = (
+            "Presentation falls outside the 7-class pigmented lesion model scope "
+            "(possible inflammatory rash / dermatitis). No high-risk malignancy signature "
+            "confirmed; recommend routine General OPD evaluation."
+        )
+    elif "critical" in risk_lower or "high" in risk_lower or symptom_escalated:
         guidance = (
             "Urgent specialist dermatologist dermoscopy and histopathological biopsy evaluation "
             "recommended within 7-14 days; avoid lesion manipulation or unshielded UV exposure."
@@ -1012,7 +1081,7 @@ def _build_clinical_guidance_summary(
             "Elective dermatologist dermoscopy within 30-45 days advised alongside daily SPF 50+ "
             "photoprotection and trauma prevention."
         )
-    elif "inconclusive" in risk_lower or is_uncertain:
+    elif is_uncertain:
         guidance = (
             "Model confidence is below the 45% clinical triage threshold; in-person specialist "
             "dermoscopy recommended for definitive assessment."
@@ -1134,6 +1203,7 @@ async def predict(
 
         # Run fast OpenCV checks first, then sequential Gatekeeper (freed immediately before DenseNet loads)
         if not force_scan:
+            validate_skin_stage0_foliage(img_np)
             validate_skin_stage2_document_edges(img_np)
             validate_skin_stage1_chromaticity(img_np)
             validate_clinical_image_quality(img_np)
@@ -1166,14 +1236,23 @@ async def predict(
         input_tensor = None
         meta_vec = None
 
+        probs = np.clip(mean_preds.astype(np.float64), 0.0, 1.0)
+        max_prob = float(np.max(probs))
+        entropy = float(-np.sum(probs * np.log(probs + 1e-8)))
+        is_general_dermatitis = (
+            max_prob < UNCERTAINTY_MAX_PROB_THRESHOLD
+            or entropy > UNCERTAINTY_ENTROPY_THRESHOLD
+        )
+
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
         confidence = float(mean_preds[pred_idx]) * 100
         combined_malignancy = sum(
             float(mean_preds[i]) for i, c in enumerate(CLASSES) if c in MALIGNANT_CODES
         )
-        malignant_alert = (pred_code in MALIGNANT_CODES) or (
-            combined_malignancy >= MALIGNANCY_OVERRIDE_THRESHOLD
+        malignant_alert = (not is_general_dermatitis) and (
+            (pred_code in MALIGNANT_CODES)
+            or (combined_malignancy >= MALIGNANCY_OVERRIDE_THRESHOLD)
         )
 
         if malignant_alert and pred_code not in MALIGNANT_CODES:
@@ -1194,22 +1273,46 @@ async def predict(
             })
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
 
-        is_uncertain = confidence < 45.0
-        is_inconclusive = False
-        visual_risk = CLASS_INFO[pred_code]['risk']
-        risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
-            visual_risk=visual_risk,
-            is_uncertain=is_uncertain,
-            is_evolving=is_evolving,
-            is_bleeding=is_bleeding,
-            is_itchy=is_itchy,
-            duration=duration,
-            predicted_class=pred_code,
-            combined_malignancy=combined_malignancy,
-        )
+        if is_general_dermatitis:
+            is_uncertain = True
+            is_inconclusive = True
+            risk_level = GENERAL_DERMATITIS_RISK_LEVEL
+            symptom_escalated = False
+            clinical_message = GENERAL_DERMATITIS_MESSAGE
+            clinical_red_flags = []
+            dur_str = (duration or "").strip()
+            if is_bleeding:
+                clinical_red_flags.append(
+                    "Active bleeding, oozing, or crusting reported — advise prompt clinical inspection at OPD."
+                )
+            if is_evolving:
+                clinical_red_flags.append(
+                    f"Recent change in rash/lesion appearance reported (Duration: {dur_str or 'Unspecified'}) — monitor and review at OPD."
+                )
+            if is_itchy:
+                clinical_red_flags.append(
+                    "Persistent itching or irritation reported — common with inflammatory dermatitis/eczema; routine General OPD evaluation recommended."
+                )
+            top_code = "unc"
+            top_diagnosis = GENERAL_DERMATITIS_DIAGNOSIS
+        else:
+            is_uncertain = confidence < 45.0
+            is_inconclusive = False
+            clinical_message = None
+            visual_risk = CLASS_INFO[pred_code]['risk']
+            risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
+                visual_risk=visual_risk,
+                is_uncertain=is_uncertain,
+                is_evolving=is_evolving,
+                is_bleeding=is_bleeding,
+                is_itchy=is_itchy,
+                duration=duration,
+                predicted_class=pred_code,
+                combined_malignancy=combined_malignancy,
+            )
+            top_code = pred_code
+            top_diagnosis = CLASS_INFO[pred_code]['name']
 
-        top_code = "unc" if is_inconclusive else pred_code
-        top_diagnosis = "Uncertain / Inconclusive" if is_inconclusive else CLASS_INFO[pred_code]['name']
         scan_code = f"HLR-{int(time.time() * 1000)}-{secrets.token_hex(2).upper()}"
 
         # Persist scan record to Supabase BEFORE Grad-CAM so DB write succeeds even under tight Render RAM
@@ -1306,7 +1409,11 @@ async def predict(
                 "is_uncertain": is_uncertain,
                 "is_inconclusive": is_inconclusive,
                 "symptom_escalated": symptom_escalated,
+                "max_prob": round(max_prob, 4),
+                "entropy": round(entropy, 4),
+                "clinical_message": clinical_message,
             },
+            "clinical_message": clinical_message,
             "clinical_red_flags": clinical_red_flags,
             "class_probabilities": breakdown,
             "heatmap_overlay": gradcam_overlay
@@ -1420,6 +1527,15 @@ def resolve_response_language(
     return LANGUAGE_MAP.get(code, "English")
 
 
+STRICT_DOMAIN_GUARDRAIL = (
+    "STRICT DOMAIN GUARDRAIL: You are Healora PRO, a clinical decision-support assistant "
+    "strictly for human dermatological skin lesion triage. If the user asks about plants, "
+    "leaves, agriculture, animals, or any non-human medical topic, politely refuse and state "
+    "in the user's selected language (English, Sinhala, or Tamil) that you are strictly "
+    "restricted to human skin lesion triage and cannot assist with plant or non-medical issues."
+)
+
+
 def build_clinical_system_prompt(
     language_code: str,
     scan_context: Optional[str],
@@ -1448,14 +1564,35 @@ def build_clinical_system_prompt(
             "the user writes in or requests Sinhala/Singlish or Tamil/Tanglish, in which case reply in that language's native script."
         )
 
+    is_general_dermatitis_ctx = bool(
+        scan_context
+        and (
+            GENERAL_DERMATITIS_RISK_LEVEL.lower() in scan_context.lower()
+            or "unrecognized skin condition" in scan_context.lower()
+            or "general dermatitis" in scan_context.lower()
+        )
+    )
+    dermatitis_guidance_block = (
+        "\nIMPORTANT TRIAGE STATUS — INCONCLUSIVE / GENERAL DERMATITIS: "
+        "This scan falls outside the 7-class HAM10000 pigmented lesion model scope "
+        "(likely an inflammatory rash, eczema, fungal infection, or general dermatitis). "
+        "No high-risk malignancy or skin cancer signature was confirmed. "
+        "Guide the patient or healthcare officer calmly toward routine General OPD / primary care "
+        "skin evaluation in the user's selected language rather than alarming them with skin cancer escalation."
+        if is_general_dermatitis_ctx
+        else ""
+    )
+
     context_block = (
         f"\nPatient's Current Dermoscopy Scan Context:\n{scan_context.strip()}\n"
         "Incorporate these scan findings empathetically and accurately when answering."
+        f"{dermatitis_guidance_block}"
         if scan_context and scan_context.strip()
         else "\nNo dermoscopy scan context is currently attached. When helpful, advise the user to upload a dermoscopy scan in the 'Diagnostic Intake' section (click 'Upload Dermoscopy Scan') for automated multimodal triaging."
     )
 
     return (
+        f"{STRICT_DOMAIN_GUARDRAIL}\n\n"
         "You are Healora Clinical AI, an empathetic, concise, and accurate tele-dermatology triage assistant "
         "tailored for South Asian / brown skin (Fitzpatrick IV/V) contexts.\n"
         "Guidelines:\n"

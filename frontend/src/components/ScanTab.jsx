@@ -702,9 +702,13 @@ export default function ScanTab({
 
     const formData = new FormData();
     formData.append('image', file);
-    formData.append('age', age);
-    formData.append('sex', sex);
-    formData.append('localization', loc);
+    const safeAge =
+      age !== '' && age !== null && age !== undefined && Number.isFinite(Number(age))
+        ? String(age)
+        : '45';
+    formData.append('age', safeAge);
+    formData.append('sex', sex || 'unknown');
+    formData.append('localization', loc || 'unknown');
     formData.append('is_evolving', String(isEvolving));
     formData.append('is_bleeding', String(isBleeding));
     formData.append('is_itchy', String(isItchy));
@@ -864,12 +868,38 @@ export default function ScanTab({
   };
 
   const riskMeta = result ? getRiskMeta(result.prediction.risk_level, lang) : null;
+  const topConfidence = Number(result?.prediction?.confidence ?? 0);
   const isGeneralDermatitis = Boolean(
     result?.prediction &&
       (/general dermatitis/i.test(result.prediction.risk_level || '') ||
         result.clinical_message ||
         result.prediction.clinical_message)
   );
+  const confidenceTier =
+    result?.prediction?.confidence_tier ||
+    result?.confidence_tier ||
+    (isGeneralDermatitis || topConfidence < 40 ? 'low' : topConfidence >= 65 ? 'high' : 'moderate');
+  const isModerateConfidence = !isGeneralDermatitis && confidenceTier === 'moderate';
+  const moderateConfidenceNote =
+    result?.prediction?.confidence_note ||
+    result?.confidence_note ||
+    'Moderate Confidence — Recommend Dermoscopic Confirmation';
+  const topTwoDifferentials =
+    Array.isArray(result?.top_2_differentials) && result.top_2_differentials.length > 0
+      ? result.top_2_differentials
+      : Array.isArray(result?.class_probabilities)
+        ? result.class_probabilities.slice(0, 2)
+        : [];
+  const secondaryReference =
+    result?.prediction?.secondary_reference ||
+    result?.secondary_reference ||
+    (isGeneralDermatitis && Array.isArray(result?.class_probabilities) && result.class_probabilities.length > 0
+      ? {
+          code: result.class_probabilities[0].code,
+          diagnosis: result.class_probabilities[0].label,
+          confidence: result.class_probabilities[0].probability,
+        }
+      : null);
   const generalDermatitisMessage =
     result?.clinical_message ||
     result?.prediction?.clinical_message ||
@@ -1453,7 +1483,7 @@ export default function ScanTab({
               </div>
             )}
 
-            {/* General Rash / Out-of-Scope Dermatitis Banner OR 45% Clinical Safety Notice */}
+            {/* General Rash / Out-of-Scope Dermatitis Banner OR Low-Confidence Clinical Safety Notice */}
             {isGeneralDermatitis ? (
               <div
                 role="status"
@@ -1472,6 +1502,22 @@ export default function ScanTab({
                   <p className="font-medium leading-relaxed text-slate-800">
                     {generalDermatitisMessage}
                   </p>
+                  {secondaryReference && (
+                    <p className="text-[11px] font-semibold text-slate-700 bg-white/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                      Secondary Reference (Top Model Class):{' '}
+                      <span className="font-bold text-slate-900">
+                        {getLocalizedDisease(
+                          secondaryReference.code,
+                          secondaryReference.diagnosis,
+                          lang
+                        )}
+                      </span>{' '}
+                      <span className="font-mono text-[10px] text-slate-500">
+                        ({secondaryReference.code})
+                      </span>{' '}
+                      — {secondaryReference.confidence}%
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1510,12 +1556,37 @@ export default function ScanTab({
                 <h3 className="text-lg font-black text-slate-900 leading-tight">
                   {getLocalizedDisease(result.prediction.code, result.prediction.diagnosis, lang)}
                 </h3>
-                <div
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${riskMeta.badge}`}
-                >
-                  {riskMeta.icon}
-                  <span>{riskMeta.label[lang]}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${riskMeta.badge}`}
+                  >
+                    {riskMeta.icon}
+                    <span>{riskMeta.label[lang]}</span>
+                  </div>
+                  {isModerateConfidence && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      <Info className="w-3 h-3 text-amber-600 flex-shrink-0" />
+                      {moderateConfidenceNote}
+                    </span>
+                  )}
                 </div>
+
+                {!isGeneralDermatitis && topConfidence >= 40 && topTwoDifferentials.length > 0 && (
+                  <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Top-2 Differential:
+                    </span>
+                    {topTwoDifferentials.map((item) => (
+                      <span
+                        key={item.code}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10.5px] font-semibold text-slate-700"
+                      >
+                        <span>{getLocalizedDisease(item.code, item.label, lang)}</span>
+                        <span className="text-blue-700 font-bold">{item.probability}%</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="relative w-20 h-20 flex items-center justify-center flex-shrink-0">

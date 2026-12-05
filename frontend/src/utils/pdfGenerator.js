@@ -196,7 +196,12 @@ export async function generateClinicalReferralPdf({
   );
   doc.setFontSize(9);
   doc.text(`Risk Stratification Tier: ${riskStr}`, margin + 3.5, y + 18.5);
-  const clinicalMsg = result.clinical_message || result.prediction.clinical_message || '';
+  const clinicalMsg =
+    result.clinical_message ||
+    result.prediction.clinical_message ||
+    result.confidence_note ||
+    result.prediction.confidence_note ||
+    '';
   if (clinicalMsg) {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(7.2);

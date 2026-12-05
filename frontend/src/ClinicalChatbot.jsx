@@ -117,6 +117,8 @@ function formatScanContext(scanResult) {
   if (!scanResult || !scanResult.prediction) return '';
   const { prediction, class_probabilities } = scanResult;
   const clinicalMessage = prediction.clinical_message || scanResult.clinical_message || '';
+  const confidenceNote = prediction.confidence_note || scanResult.confidence_note || '';
+  const secondaryRef = prediction.secondary_reference || scanResult.secondary_reference || null;
   const topDiffs = Array.isArray(class_probabilities)
     ? class_probabilities
         .slice(0, 3)
@@ -128,7 +130,11 @@ function formatScanContext(scanResult) {
     `Primary Classification: ${prediction.diagnosis} (${prediction.code})`,
     `Risk Level: ${prediction.risk_level}`,
     `Confidence: ${prediction.confidence}%`,
+    confidenceNote ? `Confidence Note: ${confidenceNote}` : '',
     `Inconclusive: ${prediction.is_inconclusive ? 'Yes' : 'No'}`,
+    secondaryRef
+      ? `Secondary Reference: ${secondaryRef.diagnosis} (${secondaryRef.code}) ${secondaryRef.confidence}%`
+      : '',
     clinicalMessage ? `Clinical Guidance Note: ${clinicalMessage}` : '',
     topDiffs ? `Top Differential Probabilities: ${topDiffs}` : ''
   ]

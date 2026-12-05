@@ -552,8 +552,9 @@ CLASS_PRIOR_WEIGHTS = {
 }
 MALIGNANT_CODES = ('mel', 'bcc', 'akiec')
 MALIGNANCY_OVERRIDE_THRESHOLD = 0.45
-UNCERTAINTY_MAX_PROB_THRESHOLD = 0.65
-UNCERTAINTY_ENTROPY_THRESHOLD = 1.25
+HIGH_CONFIDENCE_THRESHOLD = 0.65
+PRIMARY_CLASSIFICATION_THRESHOLD = 0.40
+STRICT_UNRECOGNIZED_THRESHOLD = 0.35
 GENERAL_DERMATITIS_RISK_LEVEL = "INCONCLUSIVE / GENERAL DERMATITIS"
 GENERAL_DERMATITIS_DIAGNOSIS = "Unrecognized Skin Condition (Possible Inflammatory Rash / Dermatitis)"
 GENERAL_DERMATITIS_MESSAGE = (
@@ -561,6 +562,7 @@ GENERAL_DERMATITIS_MESSAGE = (
     "This presentation falls outside the 7-class pigmented lesion model scope. "
     "No high-risk malignancy signature confirmed; recommend routine General OPD evaluation."
 )
+MODERATE_CONFIDENCE_NOTE = "Moderate Confidence — Recommend Dermoscopic Confirmation"
 
 
 def calibrate_class_prior_probabilities(probs: np.ndarray) -> np.ndarray:
@@ -597,14 +599,53 @@ def apply_dull_razor(image_np: np.ndarray) -> np.ndarray:
     return cv2.inpaint(image_np, thresh, inpaintRadius=3, flags=cv2.INPAINT_TELEA)
 
 
-def vectorize_metadata(age: float, sex: str, localization: str) -> np.ndarray:
+LOCALIZATION_ALIASES = {
+    "arm": "upper extremity",
+    "arms": "upper extremity",
+    "leg": "lower extremity",
+    "legs": "lower extremity",
+    "torso": "trunk",
+    "none": "unknown",
+    "null": "unknown",
+    "undefined": "unknown",
+    "unselected": "unknown",
+    "": "unknown",
+}
+
+
+def _safe_parse_age(age: Optional[object], default: float = 45.0) -> float:
+    """Parse optional patient age safely, clamping to [0, 120] and defaulting on empty/invalid inputs."""
+    if age is None:
+        return default
+    raw = str(age).strip()
+    if not raw or raw.lower() in ("none", "null", "undefined", "nan"):
+        return default
+    try:
+        parsed = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if not np.isfinite(parsed):
+        return default
+    return float(np.clip(parsed, 0.0, 120.0))
+
+
+def vectorize_metadata(
+    age: Optional[object] = 45.0,
+    sex: Optional[str] = "unknown",
+    localization: Optional[str] = "unknown",
+) -> np.ndarray:
     meta = np.zeros((1, 19), dtype=np.float32)
-    meta[0, 0] = float(age) / 100.0
-    s = str(sex).strip().lower()
-    if s == 'female': meta[0, 1] = 1.0
-    elif s == 'male': meta[0, 2] = 1.0
-    
-    idx = LOC_TO_IDX.get(str(localization).strip().lower(), LOC_TO_IDX['unknown'])
+    meta[0, 0] = _safe_parse_age(age) / 100.0
+
+    s = str(sex or "unknown").strip().lower()
+    if s == "female":
+        meta[0, 1] = 1.0
+    elif s == "male":
+        meta[0, 2] = 1.0
+
+    loc_key = str(localization or "unknown").strip().lower()
+    loc_key = LOCALIZATION_ALIASES.get(loc_key, loc_key)
+    idx = LOC_TO_IDX.get(loc_key, LOC_TO_IDX["unknown"])
     meta[0, 3 + idx] = 1.0
     return meta
 
@@ -1186,9 +1227,9 @@ def _record_prediction_audit_log(
 @app.post("/predict")
 async def predict(
     image: UploadFile = File(...),
-    age: float = Form(45.0),
-    sex: str = Form("unknown"),
-    localization: str = Form("unknown"),
+    age: Optional[str] = Form("45.0"),
+    sex: Optional[str] = Form("unknown"),
+    localization: Optional[str] = Form("unknown"),
     is_evolving: bool = Form(False),
     is_bleeding: bool = Form(False),
     is_itchy: bool = Form(False),
@@ -1196,6 +1237,11 @@ async def predict(
     force_scan: bool = Form(False),
     user_id: Optional[str] = Form(None),
 ):
+    safe_age = _safe_parse_age(age)
+    safe_sex = str(sex or "unknown").strip().lower() or "unknown"
+    raw_loc = str(localization or "unknown").strip().lower()
+    mapped_loc = LOCALIZATION_ALIASES.get(raw_loc, raw_loc)
+    safe_localization = mapped_loc if mapped_loc in LOC_TO_IDX else "unknown"
     contents = None
     pil_img = None
     img_np = None
@@ -1244,7 +1290,7 @@ async def predict(
         base_tensor = resized.astype(np.float32)
         base_tensor /= 255.0
         resized = None
-        meta_vec = vectorize_metadata(age, sex, localization)
+        meta_vec = vectorize_metadata(safe_age, safe_sex, safe_localization)
 
         # Single-image tensor; load DenseNet-121 lazily AFTER Gatekeeper has already been freed
         input_tensor = np.expand_dims(base_tensor, axis=0)
@@ -1265,29 +1311,29 @@ async def predict(
         probs = np.clip(mean_preds.astype(np.float64), 0.0, 1.0)
         max_prob = float(np.max(probs))
         entropy = float(-np.sum(probs * np.log(probs + 1e-8)))
-        is_general_dermatitis = (
-            max_prob < UNCERTAINTY_MAX_PROB_THRESHOLD
-            or entropy > UNCERTAINTY_ENTROPY_THRESHOLD
-        )
 
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
-        confidence = float(mean_preds[pred_idx]) * 100
+        confidence = float(mean_preds[pred_idx]) * 100.0
         combined_malignancy = sum(
             float(mean_preds[i]) for i, c in enumerate(CLASSES) if c in MALIGNANT_CODES
         )
-        malignant_alert = (not is_general_dermatitis) and (
-            (pred_code in MALIGNANT_CODES)
-            or (combined_malignancy >= MALIGNANCY_OVERRIDE_THRESHOLD)
-        )
 
-        if malignant_alert and pred_code not in MALIGNANT_CODES:
-            pred_code = max(
-                MALIGNANT_CODES,
-                key=lambda c: float(mean_preds[CLASSES.index(c)]),
-            )
-            pred_idx = CLASSES.index(pred_code)
-            confidence = float(mean_preds[pred_idx]) * 100
+        # Three-tier confidence classification:
+        #   - High (>= 0.65): standard predicted class and clinical triage
+        #   - Moderate (0.40 - 0.64): actual predicted class + Top-2 differentials + dermoscopic note
+        #   - Low (< 0.40, incl. strictly < 0.35): Inconclusive / General Dermatitis fallback + secondary reference
+        if max_prob >= HIGH_CONFIDENCE_THRESHOLD:
+            confidence_tier = "high"
+        elif max_prob >= PRIMARY_CLASSIFICATION_THRESHOLD:
+            confidence_tier = "moderate"
+        else:
+            confidence_tier = "low"
+
+        is_general_dermatitis = (
+            max_prob < STRICT_UNRECOGNIZED_THRESHOLD
+            or confidence_tier == "low"
+        )
 
         breakdown = []
         for i, c in enumerate(CLASSES):
@@ -1298,6 +1344,7 @@ async def predict(
                 "probability": round(float(mean_preds[i]) * 100, 2)
             })
         breakdown.sort(key=lambda x: x['probability'], reverse=True)
+        top_2_differentials = breakdown[:2]
 
         if is_general_dermatitis:
             is_uncertain = True
@@ -1305,6 +1352,7 @@ async def predict(
             risk_level = GENERAL_DERMATITIS_RISK_LEVEL
             symptom_escalated = False
             clinical_message = GENERAL_DERMATITIS_MESSAGE
+            confidence_note = None
             clinical_red_flags = []
             dur_str = (duration or "").strip()
             if is_bleeding:
@@ -1321,10 +1369,20 @@ async def predict(
                 )
             top_code = "unc"
             top_diagnosis = GENERAL_DERMATITIS_DIAGNOSIS
+            secondary_reference = {
+                "code": pred_code,
+                "diagnosis": CLASS_INFO[pred_code]['name'],
+                "risk_level": CLASS_INFO[pred_code]['risk'],
+                "confidence": round(confidence, 2),
+            }
         else:
-            is_uncertain = confidence < 45.0
+            is_uncertain = False
             is_inconclusive = False
             clinical_message = None
+            confidence_note = (
+                MODERATE_CONFIDENCE_NOTE if confidence_tier == "moderate" else None
+            )
+            secondary_reference = None
             visual_risk = CLASS_INFO[pred_code]['risk']
             risk_level, clinical_red_flags, symptom_escalated = evaluate_clinical_triage(
                 visual_risk=visual_risk,
@@ -1348,10 +1406,10 @@ async def predict(
             scan_code=scan_code,
             original_thumb_data_url=orig_thumb_data_url,
             gradcam_data_url=None,
-            localization=localization,
+            localization=safe_localization,
             duration=duration,
-            age=age,
-            sex=sex,
+            age=safe_age,
+            sex=safe_sex,
             is_evolving=is_evolving,
             is_bleeding=is_bleeding,
             is_itchy=is_itchy,
@@ -1416,7 +1474,7 @@ async def predict(
             duration=duration,
             symptom_escalated=symptom_escalated,
             clinical_red_flags=clinical_red_flags,
-            localization=localization,
+            localization=safe_localization,
             is_uncertain=is_uncertain,
         )
 
@@ -1432,6 +1490,9 @@ async def predict(
                 "diagnosis": top_diagnosis,
                 "risk_level": risk_level,
                 "confidence": round(confidence, 2),
+                "confidence_tier": confidence_tier,
+                "confidence_note": confidence_note,
+                "secondary_reference": secondary_reference,
                 "is_uncertain": is_uncertain,
                 "is_inconclusive": is_inconclusive,
                 "symptom_escalated": symptom_escalated,
@@ -1439,6 +1500,10 @@ async def predict(
                 "entropy": round(entropy, 4),
                 "clinical_message": clinical_message,
             },
+            "confidence_tier": confidence_tier,
+            "confidence_note": confidence_note,
+            "secondary_reference": secondary_reference,
+            "top_2_differentials": top_2_differentials,
             "clinical_message": clinical_message,
             "clinical_red_flags": clinical_red_flags,
             "class_probabilities": breakdown,

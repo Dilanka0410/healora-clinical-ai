@@ -233,8 +233,8 @@ OOD_REJECTION_DETAIL = (
     "Rejected: Image does not appear to be a valid close-up human skin lesion "
     "(detected non-skin or botanical/background artefacts)."
 )
-GATEKEEPER_OOD_CONFIDENCE_THRESHOLD = 0.45
-SKIN_CHROMATICITY_MIN_RATIO = 0.25
+GATEKEEPER_OOD_CONFIDENCE_THRESHOLD = 0.50
+SKIN_CHROMATICITY_MIN_RATIO = 0.15
 GREEN_FOLIAGE_MAX_RATIO = 0.15
 
 # Texture-ambiguous animal/parasite classes that can resemble dermoscopic lesion patterns
@@ -349,7 +349,7 @@ def compute_skin_ratio(img_rgb: np.ndarray) -> float:
 
 
 def validate_skin_stage1_chromaticity(img_rgb: np.ndarray) -> float:
-    """Stage 1: Broad Fitzpatrick I-VI + pigmented lesion chromaticity check (>= 25%)."""
+    """Stage 1: Broad Fitzpatrick I-VI + pigmented lesion chromaticity check (>= 15%)."""
     skin_ratio = compute_skin_ratio(img_rgb)
     if skin_ratio < SKIN_CHROMATICITY_MIN_RATIO:
         raise HTTPException(status_code=400, detail=OOD_REJECTION_DETAIL)
@@ -415,7 +415,7 @@ def validate_skin_stage3_semantic_ood(img_rgb: np.ndarray) -> None:
         del local_gatekeeper, img_resized, x, preds
         gc.collect()
 
-    # Reject only when top-1 prediction explicitly matches a non-medical object/plant/animal with > 0.45 confidence
+    # Reject only when top-1 prediction explicitly matches a non-medical object/plant/animal with > 0.50 confidence
     ood_blocklist = _get_ood_blocklist()
     if label in ood_blocklist and confidence > GATEKEEPER_OOD_CONFIDENCE_THRESHOLD:
         raise HTTPException(status_code=400, detail=OOD_REJECTION_DETAIL)
@@ -551,10 +551,12 @@ CLASS_PRIOR_WEIGHTS = {
     'vasc': 1.0,
 }
 MALIGNANT_CODES = ('mel', 'bcc', 'akiec')
-MALIGNANCY_OVERRIDE_THRESHOLD = 0.45
+MALIGNANT_TOP_CLASS_PROTECT_THRESHOLD = 0.25
+COMBINED_MALIGNANCY_PROTECT_THRESHOLD = 0.35
+MALIGNANCY_OVERRIDE_THRESHOLD = 0.35
 HIGH_CONFIDENCE_THRESHOLD = 0.65
 PRIMARY_CLASSIFICATION_THRESHOLD = 0.40
-STRICT_UNRECOGNIZED_THRESHOLD = 0.35
+STRICT_UNRECOGNIZED_THRESHOLD = 0.30
 GENERAL_DERMATITIS_RISK_LEVEL = "INCONCLUSIVE / GENERAL DERMATITIS"
 GENERAL_DERMATITIS_DIAGNOSIS = "Unrecognized Skin Condition (Possible Inflammatory Rash / Dermatitis)"
 GENERAL_DERMATITIS_MESSAGE = (
@@ -1314,15 +1316,25 @@ async def predict(
 
         pred_idx = int(np.argmax(mean_preds))
         pred_code = CLASSES[pred_idx]
+        top_class = pred_code
         confidence = float(mean_preds[pred_idx]) * 100.0
         combined_malignancy = sum(
             float(mean_preds[i]) for i, c in enumerate(CLASSES) if c in MALIGNANT_CODES
         )
 
+        # Protect high-risk malignancy predictions BEFORE any uncertainty/entropy override:
+        # Never downgrade mel/bcc/akiec (with prob >= 0.25) or combined malignancy >= 0.35
+        # to "Unrecognized Skin Condition".
+        is_malignant_top = top_class in MALIGNANT_CODES
+        is_protected_malignancy = (
+            (is_malignant_top and max_prob >= MALIGNANT_TOP_CLASS_PROTECT_THRESHOLD)
+            or (combined_malignancy >= COMBINED_MALIGNANCY_PROTECT_THRESHOLD)
+        )
+
         # Three-tier confidence classification:
         #   - High (>= 0.65): standard predicted class and clinical triage
         #   - Moderate (0.40 - 0.64): actual predicted class + Top-2 differentials + dermoscopic note
-        #   - Low (< 0.40, incl. strictly < 0.35): Inconclusive / General Dermatitis fallback + secondary reference
+        #   - Low (< 0.40): low confidence; only falls back to General Dermatitis when non-malignant and max_prob < 0.30
         if max_prob >= HIGH_CONFIDENCE_THRESHOLD:
             confidence_tier = "high"
         elif max_prob >= PRIMARY_CLASSIFICATION_THRESHOLD:
@@ -1330,9 +1342,12 @@ async def predict(
         else:
             confidence_tier = "low"
 
+        # Only trigger "Unrecognized Skin Condition" when top_class is NOT malignant
+        # (nor protected by combined malignancy >= 0.35) AND max_prob < 0.30.
         is_general_dermatitis = (
-            max_prob < STRICT_UNRECOGNIZED_THRESHOLD
-            or confidence_tier == "low"
+            (not is_malignant_top)
+            and (not is_protected_malignancy)
+            and (max_prob < STRICT_UNRECOGNIZED_THRESHOLD)
         )
 
         breakdown = []
